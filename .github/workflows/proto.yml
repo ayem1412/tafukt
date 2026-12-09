@@ -1,0 +1,25 @@
+name: Proto
+
+on:
+  pull_request:
+    paths: ["proto/**", "buf.yaml"]
+  push:
+    branches: [master]
+    paths: ["proto/**", "buf.yaml"]
+
+permissions:
+  contents: read
+
+jobs:
+  buf:
+    name: Lint & breaking changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: bufbuild/buf-action@v1
+        with:
+          lint: true
+          format: true
+          breaking: ${{ github.event_name == 'pull_request' }}
+          push: false
+          pr_comment: false
