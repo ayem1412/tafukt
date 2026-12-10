@@ -10,3 +10,16 @@ keywords = ["bittorrent", "torrent", "p2p", "grpc"]
 categories = ["network-programming"]
 
 [dependencies]
+
+[lints]
+workspace = true
+
+[workspace]
+resolver = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
