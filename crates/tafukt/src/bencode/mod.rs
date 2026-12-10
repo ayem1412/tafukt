@@ -1,9 +1,12 @@
-use std::collections::BTreeMap;
+//! Encoding and decoding of the bencode format used by BitTorrent.
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Value {
-    Int(i64),
-    Bytes(Vec<u8>),
-    List(Vec<Value>),
-    Dict(BTreeMap<Vec<u8>, Value>),
-}
+mod decoder;
+mod error;
+mod value;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use decoder::decode;
+pub(crate) use error::DecodeError;
+pub(crate) use value::Value;

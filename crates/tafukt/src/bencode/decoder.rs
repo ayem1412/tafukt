@@ -1,0 +1,146 @@
+use super::{DecodeError, Value};
+
+/// Decodes a single bencode value that spans the whole of `data`.
+///
+/// # Errors
+///
+/// Returns a [`DecodeError`] if `data` is not valid bencode or has bytes left over after the value.
+pub(crate) fn decode(data: &[u8]) -> Result<Value, DecodeError> {
+    let mut decoder = Decoder::new(data);
+    let value = decoder.decode_value()?;
+
+    if decoder.pos != data.len() {
+        return Err(DecodeError::TrailingData { pos: decoder.pos });
+    }
+
+    Ok(value)
+}
+
+/// A forward-only cursor over bencoded input.
+struct Decoder<'a> {
+    /// The input being decoded.
+    data: &'a [u8],
+    /// Offset of the next byte to read.
+    pos: usize,
+}
+
+impl<'a> Decoder<'a> {
+    /// Creates a decoder positioned at the start of `data`.
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    /// Returns the next byte without consuming it.
+    fn peek(&self) -> Result<u8, DecodeError> {
+        self.data
+            .get(self.pos)
+            .copied()
+            .ok_or(DecodeError::UnexpectedEof { pos: self.pos })
+    }
+
+    /// Consumes and returns the next byte.
+    fn bump(&mut self) -> Result<u8, DecodeError> {
+        let byte = self.peek()?;
+        self.pos += 1;
+        Ok(byte)
+    }
+
+    /// Consumes the next byte, failing if it is not `expected`.
+    fn expect(&mut self, expected: u8) -> Result<(), DecodeError> {
+        let pos = self.pos;
+        let found = self.bump()?;
+        if found == expected {
+            Ok(())
+        } else {
+            Err(DecodeError::UnexpectedByte {
+                pos,
+                expected,
+                found,
+            })
+        }
+    }
+
+    /// Decodes the value starting at the current position, dispatching on its first byte.
+    fn decode_value(&mut self) -> Result<Value, DecodeError> {
+        match self.peek()? {
+            b'i' => self.decode_int(),
+            found => Err(DecodeError::UnknownType {
+                pos: self.pos,
+                found,
+            }),
+        }
+    }
+
+    /// Decodes an integer such as `i42e` or `i-7e`.
+    ///
+    /// Negative values are computed as `0 - magnitude` so that `i64::MIN` can be represented.
+    fn decode_int(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        self.expect(b'i')?;
+
+        let negative = self.peek()? == b'-';
+        if negative {
+            self.pos += 1;
+        }
+
+        let digits_start = self.pos;
+        let magnitude = self.decode_digits(b'e')?;
+
+        let value = if negative {
+            if magnitude == 0 {
+                return Err(DecodeError::NegativeZero { pos: start });
+            }
+            0i64.checked_sub_unsigned(magnitude)
+        } else {
+            i64::try_from(magnitude).ok()
+        };
+
+        value
+            .map(Value::Int)
+            .ok_or(DecodeError::NumberOverflow { pos: digits_start })
+    }
+
+    /// Reads decimal digits up to and including `terminator` and returns their value.
+    ///
+    /// Shared by integers (terminated by `e`) and byte-string lengths (terminated by `:`).
+    fn decode_digits(&mut self, terminator: u8) -> Result<u64, DecodeError> {
+        let start = self.pos;
+        let mut n: u64 = 0;
+        let mut count = 0usize;
+        let mut leading_zero = false;
+
+        loop {
+            let pos = self.pos;
+            let byte = self.bump()?;
+            if byte == terminator {
+                break;
+            }
+
+            let digit = match byte {
+                b'0'..=b'9' => u64::from(byte - b'0'),
+                found => return Err(DecodeError::InvalidDigit { pos, found }),
+            };
+
+            if count == 0 {
+                leading_zero = digit == 0;
+            }
+
+            n = n
+                .checked_mul(10)
+                .and_then(|n| n.checked_add(digit))
+                .ok_or(DecodeError::NumberOverflow { pos: start })?;
+
+            count += 1;
+        }
+
+        if count == 0 {
+            return Err(DecodeError::EmptyNumber { pos: start });
+        }
+
+        if leading_zero && count > 1 {
+            return Err(DecodeError::LeadingZero { pos: start });
+        }
+
+        Ok(n)
+    }
+}
