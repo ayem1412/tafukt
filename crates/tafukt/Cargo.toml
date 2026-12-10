@@ -1,0 +1,14 @@
+[package]
+name = "tafukt"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+description = "A headless BitTorrent engine with a gRPC API"
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["bittorrent", "torrent", "p2p", "grpc"]
+categories = ["network-programming"]
+
+[lints]
+workspace = true

@@ -1,25 +1,12 @@
-[package]
-name = "tafukt"
-version = "0.0.1"
-edition = "2024"
-rust-version.workspace = true
-description = "A headless BitTorrent engine with a gRPC API"
-license = "MIT"
-repository = "https://github.com/ayem1412/tafukt"
-readme = "README.md"
-keywords = ["bittorrent", "torrent", "p2p", "grpc"]
-categories = ["network-programming"]
-
-[dependencies]
-
-[lints]
-workspace = true
-
 [workspace]
 resolver = "3"
+members = ["crates/*"]
 
 [workspace.package]
+edition = "2024"
 rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/ayem1412/tafukt"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
