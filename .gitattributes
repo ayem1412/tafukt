@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+*.rs diff=rust
+*.md diff=markdown
+
+Cargo.lock linguist-generated=true
+
+*.torrent binary
+*.bin binary
+*.png binary
+*.jpg binary
+*.ico binary
+
