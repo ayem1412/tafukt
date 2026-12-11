@@ -12,3 +12,6 @@ test:
     cargo nextest run -p tafukt
 
 check: fmt lint test
+
+bench *args:
+    cargo bench -p tafukt --features bench --bench bencode -- {{args}}

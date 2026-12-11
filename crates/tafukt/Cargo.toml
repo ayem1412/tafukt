@@ -10,8 +10,19 @@ readme = "../../README.md"
 keywords = ["bittorrent", "torrent", "p2p", "grpc"]
 categories = ["network-programming"]
 
+[features]
+bench = []
+
 [lints]
 workspace = true
 
 [dependencies]
 thiserror = "2.0.21"
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "bencode"
+harness = false
+required-features = ["bench"]
