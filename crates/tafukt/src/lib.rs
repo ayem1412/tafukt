@@ -31,4 +31,13 @@ pub mod bench {
     pub fn encode(value: &Value) -> Vec<u8> {
         bencode::encode(&value.0)
     }
+
+    /// Finds `key` in the top-level dictionary of `data` and returns its raw bytes.
+    ///
+    /// Returns `None` if the key is missing or `data` is not valid bencode.
+    #[inline]
+    #[must_use]
+    pub fn find_raw<'a>(data: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+        bencode::find_raw(data, key).ok().flatten()
+    }
 }

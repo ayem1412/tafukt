@@ -6,12 +6,15 @@ use super::{DecodeError, Value};
 /// such as `llll...` could overflow the stack.
 const MAX_DEPTH: usize = 128;
 
+/// The result of every decoding step.
+type DecoderResult<T> = Result<T, DecodeError>;
+
 /// Decodes a single bencode value that spans the whole of `data`.
 ///
 /// # Errors
 ///
 /// Returns a [`DecodeError`] if `data` is not valid bencode or has bytes left over after the value.
-pub(crate) fn decode(data: &[u8]) -> Result<Value, DecodeError> {
+pub(crate) fn decode(data: &[u8]) -> DecoderResult<Value> {
     let mut decoder = Decoder::new(data);
     let value = decoder.decode_value()?;
 
@@ -20,6 +23,38 @@ pub(crate) fn decode(data: &[u8]) -> Result<Value, DecodeError> {
     }
 
     Ok(value)
+}
+
+/// Finds `key` in the top-level dictionary of `data` and returns its value's raw bytes.
+///
+/// The returned slice is exactly the bytes of the value as they appear in `data`, without
+/// decoding or re-encoding, which is what the info-hash of a torrent is computed from.
+/// Values before the match are validated as they are skipped; the scan stops at the match,
+/// so anything after it is not checked.
+///
+/// Returns `Ok(None)` if the dictionary has no such key.
+///
+/// # Errors
+///
+/// Returns a [`DecodeError`] if `data` does not start with a dictionary, or if the
+/// dictionary is malformed up to and including the matching value.
+pub(crate) fn find_raw<'a>(data: &'a [u8], key: &[u8]) -> DecoderResult<Option<&'a [u8]>> {
+    let mut decoder = Decoder::new(data);
+    decoder.expect(b'd')?;
+    decoder.enter_nested(0)?;
+
+    let mut prev_key = None;
+    while decoder.peek()? != b'e' {
+        let found = decoder.next_dict_key(&mut prev_key)?;
+        let value_start = decoder.pos;
+        decoder.skip_value()?;
+
+        if found == key {
+            return Ok(data.get(value_start..decoder.pos));
+        }
+    }
+
+    Ok(None)
 }
 
 /// A forward-only cursor over bencoded input.
@@ -43,7 +78,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// Returns the next byte without consuming it.
-    fn peek(&self) -> Result<u8, DecodeError> {
+    fn peek(&self) -> DecoderResult<u8> {
         self.data
             .get(self.pos)
             .copied()
@@ -51,14 +86,14 @@ impl<'a> Decoder<'a> {
     }
 
     /// Consumes and returns the next byte.
-    fn bump(&mut self) -> Result<u8, DecodeError> {
+    fn bump(&mut self) -> DecoderResult<u8> {
         let byte = self.peek()?;
         self.pos += 1;
         Ok(byte)
     }
 
     /// Consumes the next byte, failing if it is not `expected`.
-    fn expect(&mut self, expected: u8) -> Result<(), DecodeError> {
+    fn expect(&mut self, expected: u8) -> DecoderResult<()> {
         let pos = self.pos;
         let found = self.bump()?;
         if found == expected {
@@ -85,7 +120,7 @@ impl<'a> Decoder<'a> {
     /// Opens one level of list or dictionary nesting.
     ///
     /// `start` is the offset of the opening byte, reported if the limit is hit.
-    fn enter_nested(&mut self, start: usize) -> Result<(), DecodeError> {
+    fn enter_nested(&mut self, start: usize) -> DecoderResult<()> {
         if self.depth >= MAX_DEPTH {
             return Err(DecodeError::TooDeep {
                 pos: start,
@@ -102,7 +137,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// Decodes the value starting at the current position, dispatching on its first byte.
-    fn decode_value(&mut self) -> Result<Value, DecodeError> {
+    fn decode_value(&mut self) -> DecoderResult<Value> {
         match self.peek()? {
             b'i' => self.decode_int(),
             b'0'..=b'9' => self.decode_bytes(),
@@ -116,7 +151,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// Decodes a byte string such as `4:spam` into an owned [`Value::Bytes`].
-    fn decode_bytes(&mut self) -> Result<Value, DecodeError> {
+    fn decode_bytes(&mut self) -> DecoderResult<Value> {
         let bytes = self.decode_byte_string()?;
         Ok(Value::Bytes(bytes.to_vec()))
     }
@@ -125,7 +160,7 @@ impl<'a> Decoder<'a> {
     ///
     /// The length is checked against the remaining input before anything is allocated,
     /// so a huge declared length fails fast instead of reserving memory.
-    fn decode_byte_string(&mut self) -> Result<&'a [u8], DecodeError> {
+    fn decode_byte_string(&mut self) -> DecoderResult<&'a [u8]> {
         let start = self.pos;
         let len = self.decode_digits(b':')?;
         let remaining = self.data.len().saturating_sub(self.pos);
@@ -143,7 +178,7 @@ impl<'a> Decoder<'a> {
     /// Decodes a list such as `li1e4:spame`.
     ///
     /// Nested lists and dictionaries count towards [`MAX_DEPTH`].
-    fn decode_list(&mut self) -> Result<Value, DecodeError> {
+    fn decode_list(&mut self) -> DecoderResult<Value> {
         let start = self.pos;
         self.expect(b'l')?;
         self.enter_nested(start)?;
@@ -164,28 +199,18 @@ impl<'a> Decoder<'a> {
     /// rejected too. Because they arrive sorted, entries are collected first and the map
     /// is built in one pass instead of searching the tree for every insert. Nested lists
     /// and dictionaries count towards [`MAX_DEPTH`].
-    fn decode_dict(&mut self) -> Result<Value, DecodeError> {
+    fn decode_dict(&mut self) -> DecoderResult<Value> {
         let start = self.pos;
         self.expect(b'd')?;
         self.enter_nested(start)?;
 
         let mut entries = Vec::new();
-        let mut prev_key: Option<&'a [u8]> = None;
+        let mut prev_key = None;
 
         while self.peek()? != b'e' {
-            let key_pos = self.pos;
-            if !self.peek()?.is_ascii_digit() {
-                return Err(DecodeError::InvalidDictKey { pos: key_pos });
-            }
-
-            let key = self.decode_byte_string()?;
-            if prev_key.is_some_and(|prev| key <= prev) {
-                return Err(DecodeError::UnsortedDictKey { pos: key_pos });
-            }
-
+            let key = self.next_dict_key(&mut prev_key)?;
             let value = self.decode_value()?;
             entries.push((key.to_vec(), value));
-            prev_key = Some(key);
         }
         self.pos += 1;
 
@@ -193,10 +218,77 @@ impl<'a> Decoder<'a> {
         Ok(Value::Dict(entries.into_iter().collect()))
     }
 
+    /// Reads the next dictionary key and checks it against the previous one.
+    ///
+    /// Keys must be byte strings, each strictly greater than the one before it, which also
+    /// rules out duplicates. On success `prev_key` is updated to the key just read.
+    fn next_dict_key(&mut self, prev_key: &mut Option<&'a [u8]>) -> DecoderResult<&'a [u8]> {
+        let key_pos = self.pos;
+        if !self.peek()?.is_ascii_digit() {
+            return Err(DecodeError::InvalidDictKey { pos: key_pos });
+        }
+
+        let key = self.decode_byte_string()?;
+        if prev_key.is_some_and(|prev| key <= prev) {
+            return Err(DecodeError::UnsortedDictKey { pos: key_pos });
+        }
+
+        *prev_key = Some(key);
+        Ok(key)
+    }
+
+    /// Moves past the value at the current position without building it.
+    ///
+    /// Applies the same checks as [`Self::decode_value`], including [`MAX_DEPTH`], but allocates nothing.
+    fn skip_value(&mut self) -> DecoderResult<()> {
+        match self.peek()? {
+            b'i' => self.decode_int().map(drop),
+            b'0'..=b'9' => self.decode_byte_string().map(drop),
+            b'l' => self.skip_list(),
+            b'd' => self.skip_dict(),
+            found => Err(DecodeError::UnknownType {
+                pos: self.pos,
+                found,
+            }),
+        }
+    }
+
+    /// Moves past a list, skipping each of its items.
+    fn skip_list(&mut self) -> DecoderResult<()> {
+        let start = self.pos;
+        self.expect(b'l')?;
+        self.enter_nested(start)?;
+
+        while self.peek()? != b'e' {
+            self.skip_value()?;
+        }
+        self.pos += 1;
+
+        self.leave_nested();
+        Ok(())
+    }
+
+    /// Moves past a dictionary, checking its keys and skipping its values.
+    fn skip_dict(&mut self) -> DecoderResult<()> {
+        let start = self.pos;
+        self.expect(b'd')?;
+        self.enter_nested(start)?;
+
+        let mut prev_key = None;
+        while self.peek()? != b'e' {
+            self.next_dict_key(&mut prev_key)?;
+            self.skip_value()?;
+        }
+        self.pos += 1;
+
+        self.leave_nested();
+        Ok(())
+    }
+
     /// Decodes an integer such as `i42e` or `i-7e`.
     ///
     /// Negative values are computed as `0 - magnitude` so that `i64::MIN` can be represented.
-    fn decode_int(&mut self) -> Result<Value, DecodeError> {
+    fn decode_int(&mut self) -> DecoderResult<Value> {
         let start = self.pos;
         self.expect(b'i')?;
 
@@ -225,7 +317,7 @@ impl<'a> Decoder<'a> {
     /// Reads decimal digits up to and including `terminator` and returns their value.
     ///
     /// Shared by integers (terminated by `e`) and byte-string lengths (terminated by `:`).
-    fn decode_digits(&mut self, terminator: u8) -> Result<u64, DecodeError> {
+    fn decode_digits(&mut self, terminator: u8) -> DecoderResult<u64> {
         let start = self.pos;
         let mut n: u64 = 0;
         let mut count = 0usize;
