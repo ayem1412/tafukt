@@ -60,15 +60,46 @@ impl<'a> Decoder<'a> {
         }
     }
 
+    /// Consumes the next `len` bytes and returns them as a slice of the input.
+    ///
+    /// Returns `None` without moving the cursor if fewer than `len` bytes remain.
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(len)?;
+        let slice = self.data.get(self.pos..end)?;
+        self.pos = end;
+        Some(slice)
+    }
+
     /// Decodes the value starting at the current position, dispatching on its first byte.
     fn decode_value(&mut self) -> Result<Value, DecodeError> {
         match self.peek()? {
             b'i' => self.decode_int(),
+            b'0'..=b'9' => self.decode_bytes(),
             found => Err(DecodeError::UnknownType {
                 pos: self.pos,
                 found,
             }),
         }
+    }
+
+    /// Decodes a byte string such as `4:spam`.
+    ///
+    /// The length is checked against the remaining input before anything is allocated,
+    /// so a huge declared length fails fast instead of reserving memory.
+    fn decode_bytes(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        let len = self.decode_digits(b':')?;
+        let remaining = self.data.len().saturating_sub(self.pos);
+
+        usize::try_from(len)
+            .ok()
+            .and_then(|len| self.take(len))
+            .map(|bytes| Value::Bytes(bytes.to_vec()))
+            .ok_or(DecodeError::LengthOutOfBounds {
+                pos: start,
+                len,
+                remaining,
+            })
     }
 
     /// Decodes an integer such as `i42e` or `i-7e`.

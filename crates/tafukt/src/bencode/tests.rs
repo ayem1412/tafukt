@@ -107,3 +107,101 @@ fn unknown_type() {
 fn trailing_data() {
     assert_eq!(d("i1ei2e"), Err(TrailingData { pos: 3 }));
 }
+
+fn bytes(b: &[u8]) -> Value {
+    Value::Bytes(b.to_vec())
+}
+#[test]
+fn bytes_simple() {
+    assert_eq!(d("4:spam"), Ok(bytes(b"spam")));
+}
+#[test]
+fn bytes_empty() {
+    assert_eq!(d("0:"), Ok(bytes(b"")));
+}
+#[test]
+fn bytes_multi_digit_length() {
+    let s = format!("10:{}", "a".repeat(10));
+    assert_eq!(d(&s), Ok(bytes(&[b'a'; 10])));
+}
+#[test]
+fn bytes_binary() {
+    assert_eq!(decode(b"3:\x00\xff:"), Ok(bytes(b"\x00\xff:")));
+}
+#[test]
+fn bytes_contains_bencode_chars() {
+    assert_eq!(d("5:i1e:e"), Ok(bytes(b"i1e:e")));
+}
+#[test]
+fn bytes_too_short() {
+    assert_eq!(
+        d("5:abc"),
+        Err(LengthOutOfBounds {
+            pos: 0,
+            len: 5,
+            remaining: 3
+        })
+    );
+}
+#[test]
+fn bytes_no_payload() {
+    assert_eq!(
+        d("1:"),
+        Err(LengthOutOfBounds {
+            pos: 0,
+            len: 1,
+            remaining: 0
+        })
+    );
+}
+#[test]
+fn bytes_huge_length() {
+    assert_eq!(
+        d(&format!("{}:abc", u64::MAX)),
+        Err(LengthOutOfBounds {
+            pos: 0,
+            len: u64::MAX,
+            remaining: 3
+        })
+    );
+}
+#[test]
+fn bytes_length_overflow() {
+    assert_eq!(d("99999999999999999999:a"), Err(NumberOverflow { pos: 0 }));
+}
+#[test]
+fn bytes_leading_zero() {
+    assert_eq!(d("03:abc"), Err(LeadingZero { pos: 0 }));
+}
+#[test]
+fn bytes_zero_leading_zero() {
+    assert_eq!(d("00:"), Err(LeadingZero { pos: 0 }));
+}
+#[test]
+fn bytes_missing_colon() {
+    assert_eq!(d("4"), Err(UnexpectedEof { pos: 1 }));
+}
+#[test]
+fn bytes_bad_length_digit() {
+    assert_eq!(
+        d("4x:spam"),
+        Err(InvalidDigit {
+            pos: 1,
+            found: b'x'
+        })
+    );
+}
+#[test]
+fn bytes_negative_length() {
+    assert_eq!(
+        d("-1:a"),
+        Err(UnknownType {
+            pos: 0,
+            found: b'-'
+        })
+    );
+}
+#[test]
+fn bytes_trailing_data() {
+    assert_eq!(d("2:abc"), Err(TrailingData { pos: 4 }));
+}
