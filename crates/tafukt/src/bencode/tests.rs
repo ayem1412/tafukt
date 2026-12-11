@@ -626,3 +626,27 @@ fn roundtrip_many_integers() {
         assert_eq!(decode(&encode(&value)), Ok(value));
     }
 }
+#[test]
+fn dict_many_keys() {
+    let mut input = b"d".to_vec();
+    let mut expected = Vec::new();
+    for i in 0..500_i64 {
+        let key = format!("k{i:04}");
+        input.extend_from_slice(format!("5:{key}i{i}e").as_bytes());
+        expected.push((key.into_bytes(), Value::Int(i)));
+    }
+    input.push(b'e');
+    let expected = Value::Dict(expected.into_iter().collect());
+    assert_eq!(decode(&input), Ok(expected.clone()));
+    assert_eq!(encode(&expected), input);
+}
+#[test]
+fn dict_unsorted_late_key() {
+    let mut input = b"d".to_vec();
+    for i in 0..300 {
+        input.extend_from_slice(format!("5:k{i:04}i0e").as_bytes());
+    }
+    let pos = input.len();
+    input.extend_from_slice(b"5:k0100i0ee");
+    assert_eq!(decode(&input), Err(UnsortedDictKey { pos }));
+}
