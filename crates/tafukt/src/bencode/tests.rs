@@ -1,4 +1,4 @@
-use super::{DecodeError::*, Value, decode};
+use super::{DecodeError::*, Value, decode, encode};
 
 fn d(s: &str) -> Result<Value, super::DecodeError> {
     decode(s.as_bytes())
@@ -460,4 +460,116 @@ fn dict_hostile_depth() {
             limit: 128
         })
     );
+}
+
+fn roundtrip(input: &[u8]) {
+    let value = decode(input);
+    assert!(value.is_ok(), "{input:?} did not decode: {value:?}");
+    if let Ok(value) = value {
+        assert_eq!(encode(&value), input);
+    }
+}
+#[test]
+fn encode_int() {
+    assert_eq!(encode(&Value::Int(42)), b"i42e");
+    assert_eq!(encode(&Value::Int(0)), b"i0e");
+    assert_eq!(encode(&Value::Int(-7)), b"i-7e");
+}
+#[test]
+fn encode_int_extremes() {
+    assert_eq!(
+        encode(&Value::Int(i64::MIN)),
+        format!("i{}e", i64::MIN).as_bytes()
+    );
+    assert_eq!(
+        encode(&Value::Int(i64::MAX)),
+        format!("i{}e", i64::MAX).as_bytes()
+    );
+}
+#[test]
+fn encode_bytes() {
+    assert_eq!(encode(&bytes(b"spam")), b"4:spam");
+    assert_eq!(encode(&bytes(b"")), b"0:");
+    assert_eq!(encode(&bytes(b"\x00\xff:e")), b"4:\x00\xff:e");
+}
+#[test]
+fn encode_long_bytes() {
+    let long = vec![b'x'; 1234];
+    let mut expected = b"1234:".to_vec();
+    expected.extend_from_slice(&long);
+    assert_eq!(encode(&Value::Bytes(long)), expected);
+}
+#[test]
+fn encode_list() {
+    assert_eq!(encode(&Value::List(vec![])), b"le");
+    assert_eq!(
+        encode(&Value::List(vec![bytes(b"spam"), Value::Int(42)])),
+        b"l4:spami42ee"
+    );
+}
+#[test]
+fn encode_dict() {
+    assert_eq!(encode(&dict(vec![])), b"de");
+    assert_eq!(
+        encode(&dict(vec![
+            (b"bar", bytes(b"spam")),
+            (b"foo", Value::Int(42))
+        ])),
+        b"d3:bar4:spam3:fooi42ee"
+    );
+}
+#[test]
+fn encode_dict_sorts_keys() {
+    assert_eq!(
+        encode(&dict(vec![
+            (b"\xff", Value::Int(3)),
+            (b"a", Value::Int(2)),
+            (b"Z", Value::Int(1))
+        ])),
+        b"d1:Zi1e1:ai2e1:\xffi3ee"
+    );
+}
+#[test]
+fn encode_nested() {
+    assert_eq!(
+        encode(&dict(vec![(
+            b"a",
+            Value::List(vec![dict(vec![(b"b", Value::Int(1))]), Value::List(vec![])])
+        )])),
+        b"d1:ald1:bi1eeleee"
+    );
+}
+#[test]
+fn roundtrip_valid_inputs() {
+    for input in [
+        &b"i0e"[..],
+        b"i-9223372036854775808e",
+        b"0:",
+        b"4:spam",
+        b"le",
+        b"de",
+        b"l4:spami42ee",
+        b"d3:bar4:spam3:fooi42ee",
+        b"d1:ad1:bi1eee",
+        b"lli1eei2ee",
+        b"d4:infod6:lengthi1024e4:name8:file.isoee",
+    ] {
+        roundtrip(input);
+    }
+}
+#[test]
+fn roundtrip_deep_nesting() {
+    roundtrip(nested(128).as_bytes());
+    roundtrip(nested_dicts(128).as_bytes());
+}
+#[test]
+fn roundtrip_value() {
+    let value = dict(vec![
+        (b"announce", bytes(b"http://tracker.example/announce")),
+        (
+            b"list",
+            Value::List(vec![Value::Int(-1), bytes(b""), dict(vec![])]),
+        ),
+    ]);
+    assert_eq!(decode(&encode(&value)), Ok(value));
 }
