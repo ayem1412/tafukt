@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use super::{DecodeError, Value};
 
 /// The deepest nesting of lists and dictionaries the decoder accepts.
@@ -163,13 +161,15 @@ impl<'a> Decoder<'a> {
     /// Decodes a dictionary such as `d3:bar4:spam3:fooi42ee`.
     ///
     /// Keys must be byte strings in strictly increasing byte order, so duplicates are
-    /// rejected too. Nested lists and dictionaries count towards [`MAX_DEPTH`].
+    /// rejected too. Because they arrive sorted, entries are collected first and the map
+    /// is built in one pass instead of searching the tree for every insert. Nested lists
+    /// and dictionaries count towards [`MAX_DEPTH`].
     fn decode_dict(&mut self) -> Result<Value, DecodeError> {
         let start = self.pos;
         self.expect(b'd')?;
         self.enter_nested(start)?;
 
-        let mut dict = BTreeMap::new();
+        let mut entries = Vec::new();
         let mut prev_key: Option<&'a [u8]> = None;
 
         while self.peek()? != b'e' {
@@ -184,13 +184,13 @@ impl<'a> Decoder<'a> {
             }
 
             let value = self.decode_value()?;
-            dict.insert(key.to_vec(), value);
+            entries.push((key.to_vec(), value));
             prev_key = Some(key);
         }
         self.pos += 1;
 
         self.leave_nested();
-        Ok(Value::Dict(dict))
+        Ok(Value::Dict(entries.into_iter().collect()))
     }
 
     /// Decodes an integer such as `i42e` or `i-7e`.
