@@ -1,0 +1,463 @@
+use super::{DecodeError::*, Value, decode};
+
+fn d(s: &str) -> Result<Value, super::DecodeError> {
+    decode(s.as_bytes())
+}
+
+#[test]
+fn int_positive() {
+    assert_eq!(d("i42e"), Ok(Value::Int(42)));
+}
+#[test]
+fn int_zero() {
+    assert_eq!(d("i0e"), Ok(Value::Int(0)));
+}
+#[test]
+fn int_negative() {
+    assert_eq!(d("i-7e"), Ok(Value::Int(-7)));
+}
+#[test]
+fn int_max() {
+    assert_eq!(d(&format!("i{}e", i64::MAX)), Ok(Value::Int(i64::MAX)));
+}
+#[test]
+fn int_min() {
+    assert_eq!(d(&format!("i{}e", i64::MIN)), Ok(Value::Int(i64::MIN)));
+}
+
+#[test]
+fn int_overflow_positive() {
+    assert_eq!(
+        d(&format!("i{}e", i64::MAX as u64 + 1)),
+        Err(NumberOverflow { pos: 1 })
+    );
+}
+#[test]
+fn int_overflow_negative() {
+    assert_eq!(
+        d(&format!("i-{}e", i64::MAX as u64 + 2)),
+        Err(NumberOverflow { pos: 2 })
+    );
+}
+#[test]
+fn int_overflow_u64() {
+    assert_eq!(d("i99999999999999999999e"), Err(NumberOverflow { pos: 1 }));
+}
+
+#[test]
+fn int_empty() {
+    assert_eq!(d("ie"), Err(EmptyNumber { pos: 1 }));
+}
+#[test]
+fn int_only_minus() {
+    assert_eq!(d("i-e"), Err(EmptyNumber { pos: 2 }));
+}
+#[test]
+fn int_leading_zero() {
+    assert_eq!(d("i03e"), Err(LeadingZero { pos: 1 }));
+}
+#[test]
+fn int_negative_leading_zero() {
+    assert_eq!(d("i-03e"), Err(LeadingZero { pos: 2 }));
+}
+#[test]
+fn int_negative_zero() {
+    assert_eq!(d("i-0e"), Err(NegativeZero { pos: 0 }));
+}
+#[test]
+fn int_bad_digit() {
+    assert_eq!(
+        d("i4xe"),
+        Err(InvalidDigit {
+            pos: 2,
+            found: b'x'
+        })
+    );
+}
+#[test]
+fn int_double_minus() {
+    assert_eq!(
+        d("i--1e"),
+        Err(InvalidDigit {
+            pos: 2,
+            found: b'-'
+        })
+    );
+}
+#[test]
+fn int_unterminated() {
+    assert_eq!(d("i42"), Err(UnexpectedEof { pos: 3 }));
+}
+
+#[test]
+fn empty_input() {
+    assert_eq!(d(""), Err(UnexpectedEof { pos: 0 }));
+}
+#[test]
+fn unknown_type() {
+    assert_eq!(
+        d("x"),
+        Err(UnknownType {
+            pos: 0,
+            found: b'x'
+        })
+    );
+}
+#[test]
+fn trailing_data() {
+    assert_eq!(d("i1ei2e"), Err(TrailingData { pos: 3 }));
+}
+
+fn bytes(b: &[u8]) -> Value {
+    Value::Bytes(b.to_vec())
+}
+#[test]
+fn bytes_simple() {
+    assert_eq!(d("4:spam"), Ok(bytes(b"spam")));
+}
+#[test]
+fn bytes_empty() {
+    assert_eq!(d("0:"), Ok(bytes(b"")));
+}
+#[test]
+fn bytes_multi_digit_length() {
+    let s = format!("10:{}", "a".repeat(10));
+    assert_eq!(d(&s), Ok(bytes(&[b'a'; 10])));
+}
+#[test]
+fn bytes_binary() {
+    assert_eq!(decode(b"3:\x00\xff:"), Ok(bytes(b"\x00\xff:")));
+}
+#[test]
+fn bytes_contains_bencode_chars() {
+    assert_eq!(d("5:i1e:e"), Ok(bytes(b"i1e:e")));
+}
+#[test]
+fn bytes_too_short() {
+    assert_eq!(
+        d("5:abc"),
+        Err(LengthOutOfBounds {
+            pos: 0,
+            len: 5,
+            remaining: 3
+        })
+    );
+}
+#[test]
+fn bytes_no_payload() {
+    assert_eq!(
+        d("1:"),
+        Err(LengthOutOfBounds {
+            pos: 0,
+            len: 1,
+            remaining: 0
+        })
+    );
+}
+#[test]
+fn bytes_huge_length() {
+    assert_eq!(
+        d(&format!("{}:abc", u64::MAX)),
+        Err(LengthOutOfBounds {
+            pos: 0,
+            len: u64::MAX,
+            remaining: 3
+        })
+    );
+}
+#[test]
+fn bytes_length_overflow() {
+    assert_eq!(d("99999999999999999999:a"), Err(NumberOverflow { pos: 0 }));
+}
+#[test]
+fn bytes_leading_zero() {
+    assert_eq!(d("03:abc"), Err(LeadingZero { pos: 0 }));
+}
+#[test]
+fn bytes_zero_leading_zero() {
+    assert_eq!(d("00:"), Err(LeadingZero { pos: 0 }));
+}
+#[test]
+fn bytes_missing_colon() {
+    assert_eq!(d("4"), Err(UnexpectedEof { pos: 1 }));
+}
+#[test]
+fn bytes_bad_length_digit() {
+    assert_eq!(
+        d("4x:spam"),
+        Err(InvalidDigit {
+            pos: 1,
+            found: b'x'
+        })
+    );
+}
+#[test]
+fn bytes_negative_length() {
+    assert_eq!(
+        d("-1:a"),
+        Err(UnknownType {
+            pos: 0,
+            found: b'-'
+        })
+    );
+}
+#[test]
+fn bytes_trailing_data() {
+    assert_eq!(d("2:abc"), Err(TrailingData { pos: 4 }));
+}
+
+fn nested(depth: usize) -> String {
+    format!("{}{}", "l".repeat(depth), "e".repeat(depth))
+}
+#[test]
+fn list_empty() {
+    assert_eq!(d("le"), Ok(Value::List(vec![])));
+}
+#[test]
+fn list_single() {
+    assert_eq!(d("li1ee"), Ok(Value::List(vec![Value::Int(1)])));
+}
+#[test]
+fn list_mixed() {
+    assert_eq!(
+        d("l4:spami42ee"),
+        Ok(Value::List(vec![bytes(b"spam"), Value::Int(42)]))
+    );
+}
+#[test]
+fn list_nested() {
+    assert_eq!(d("llee"), Ok(Value::List(vec![Value::List(vec![])])));
+}
+#[test]
+fn list_nested_with_siblings() {
+    assert_eq!(
+        d("lli1eei2ee"),
+        Ok(Value::List(vec![
+            Value::List(vec![Value::Int(1)]),
+            Value::Int(2)
+        ]))
+    );
+}
+#[test]
+fn list_contains_e_bytes() {
+    assert_eq!(d("l1:ee"), Ok(Value::List(vec![bytes(b"e")])));
+}
+#[test]
+fn list_unterminated_empty() {
+    assert_eq!(d("l"), Err(UnexpectedEof { pos: 1 }));
+}
+#[test]
+fn list_unterminated_after_item() {
+    assert_eq!(d("li1e"), Err(UnexpectedEof { pos: 4 }));
+}
+#[test]
+fn list_unterminated_nested() {
+    assert_eq!(d("lle"), Err(UnexpectedEof { pos: 3 }));
+}
+#[test]
+fn list_bad_item() {
+    assert_eq!(
+        d("lxe"),
+        Err(UnknownType {
+            pos: 1,
+            found: b'x'
+        })
+    );
+}
+#[test]
+fn list_error_inside_item() {
+    assert_eq!(d("li-0ee"), Err(NegativeZero { pos: 1 }));
+}
+#[test]
+fn list_trailing_data() {
+    assert_eq!(d("lee"), Err(TrailingData { pos: 2 }));
+}
+#[test]
+fn list_stray_end() {
+    assert_eq!(
+        d("e"),
+        Err(UnknownType {
+            pos: 0,
+            found: b'e'
+        })
+    );
+}
+#[test]
+fn list_max_depth_ok() {
+    assert!(d(&nested(128)).is_ok());
+}
+#[test]
+fn list_too_deep() {
+    assert_eq!(
+        d(&nested(129)),
+        Err(TooDeep {
+            pos: 128,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn list_hostile_depth() {
+    assert_eq!(
+        d(&"l".repeat(1_000_000)),
+        Err(TooDeep {
+            pos: 128,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn list_depth_resets_between_siblings() {
+    let s = format!("l{}{}e", nested(127), nested(127));
+    assert!(d(&s).is_ok());
+}
+
+fn dict(entries: Vec<(&[u8], Value)>) -> Value {
+    Value::Dict(entries.into_iter().map(|(k, v)| (k.to_vec(), v)).collect())
+}
+fn nested_dicts(depth: usize) -> String {
+    format!("{}{}", "d1:a".repeat(depth.saturating_sub(1)), "de")
+        + &"e".repeat(depth.saturating_sub(1))
+}
+#[test]
+fn dict_empty() {
+    assert_eq!(d("de"), Ok(dict(vec![])));
+}
+#[test]
+fn dict_two_entries() {
+    assert_eq!(
+        d("d3:bar4:spam3:fooi42ee"),
+        Ok(dict(vec![
+            (b"bar", bytes(b"spam")),
+            (b"foo", Value::Int(42))
+        ]))
+    );
+}
+#[test]
+fn dict_empty_key() {
+    assert_eq!(d("d0:i1ee"), Ok(dict(vec![(b"", Value::Int(1))])));
+}
+#[test]
+fn dict_nested() {
+    assert_eq!(
+        d("d1:ad1:bi1eee"),
+        Ok(dict(vec![(b"a", dict(vec![(b"b", Value::Int(1))]))]))
+    );
+}
+#[test]
+fn dict_list_value() {
+    assert_eq!(
+        d("d1:ali1eee"),
+        Ok(dict(vec![(b"a", Value::List(vec![Value::Int(1)]))]))
+    );
+}
+#[test]
+fn dict_in_list() {
+    assert_eq!(d("ldee"), Ok(Value::List(vec![dict(vec![])])));
+}
+#[test]
+fn dict_key_prefix_sorts_first() {
+    assert_eq!(
+        d("d1:ai1e2:aai2ee"),
+        Ok(dict(vec![(b"a", Value::Int(1)), (b"aa", Value::Int(2))]))
+    );
+}
+#[test]
+fn dict_keys_compare_as_raw_bytes() {
+    assert_eq!(
+        decode(b"d1:Zi1e1:ai2e1:\xffi3ee"),
+        Ok(dict(vec![
+            (b"Z", Value::Int(1)),
+            (b"a", Value::Int(2)),
+            (b"\xff", Value::Int(3))
+        ]))
+    );
+}
+#[test]
+fn dict_unsorted_keys() {
+    assert_eq!(d("d3:fooi1e3:bari2ee"), Err(UnsortedDictKey { pos: 9 }));
+}
+#[test]
+fn dict_duplicate_keys() {
+    assert_eq!(d("d1:ai1e1:ai2ee"), Err(UnsortedDictKey { pos: 7 }));
+}
+#[test]
+fn dict_int_key() {
+    assert_eq!(d("di1ei2ee"), Err(InvalidDictKey { pos: 1 }));
+}
+#[test]
+fn dict_list_key() {
+    assert_eq!(d("dlei1ee"), Err(InvalidDictKey { pos: 1 }));
+}
+#[test]
+fn dict_missing_value() {
+    assert_eq!(
+        d("d1:ae"),
+        Err(UnknownType {
+            pos: 4,
+            found: b'e'
+        })
+    );
+}
+#[test]
+fn dict_unterminated_empty() {
+    assert_eq!(d("d"), Err(UnexpectedEof { pos: 1 }));
+}
+#[test]
+fn dict_unterminated_after_key() {
+    assert_eq!(d("d1:a"), Err(UnexpectedEof { pos: 4 }));
+}
+#[test]
+fn dict_unterminated_after_value() {
+    assert_eq!(d("d1:ai1e"), Err(UnexpectedEof { pos: 7 }));
+}
+#[test]
+fn dict_key_too_long() {
+    assert_eq!(
+        d("d9:ai1ee"),
+        Err(LengthOutOfBounds {
+            pos: 1,
+            len: 9,
+            remaining: 5
+        })
+    );
+}
+#[test]
+fn dict_trailing_data() {
+    assert_eq!(d("dee"), Err(TrailingData { pos: 2 }));
+}
+#[test]
+fn dict_max_depth_ok() {
+    assert!(d(&nested_dicts(128)).is_ok());
+}
+#[test]
+fn dict_too_deep() {
+    assert_eq!(
+        d(&nested_dicts(129)),
+        Err(TooDeep {
+            pos: 128 * 4,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn mixed_too_deep() {
+    let s = format!("{}{}", "ld1:a".repeat(65), "e".repeat(130));
+    assert_eq!(
+        d(&s),
+        Err(TooDeep {
+            pos: 64 * 5,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn dict_hostile_depth() {
+    assert_eq!(
+        d(&"d1:a".repeat(1_000_000)),
+        Err(TooDeep {
+            pos: 128 * 4,
+            limit: 128
+        })
+    );
+}

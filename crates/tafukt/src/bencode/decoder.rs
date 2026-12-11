@@ -1,0 +1,268 @@
+use std::collections::BTreeMap;
+
+use super::{DecodeError, Value};
+
+/// The deepest nesting of lists and dictionaries the decoder accepts.
+///
+/// Each level of nesting costs a recursive call, so without a limit a hostile input
+/// such as `llll...` could overflow the stack.
+const MAX_DEPTH: usize = 128;
+
+/// Decodes a single bencode value that spans the whole of `data`.
+///
+/// # Errors
+///
+/// Returns a [`DecodeError`] if `data` is not valid bencode or has bytes left over after the value.
+pub(crate) fn decode(data: &[u8]) -> Result<Value, DecodeError> {
+    let mut decoder = Decoder::new(data);
+    let value = decoder.decode_value()?;
+
+    if decoder.pos != data.len() {
+        return Err(DecodeError::TrailingData { pos: decoder.pos });
+    }
+
+    Ok(value)
+}
+
+/// A forward-only cursor over bencoded input.
+struct Decoder<'a> {
+    /// The input being decoded.
+    data: &'a [u8],
+    /// Offset of the next byte to read.
+    pos: usize,
+    /// How many lists and dictionaries are currently open.
+    depth: usize,
+}
+
+impl<'a> Decoder<'a> {
+    /// Creates a decoder positioned at the start of `data`.
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            pos: 0,
+            depth: 0,
+        }
+    }
+
+    /// Returns the next byte without consuming it.
+    fn peek(&self) -> Result<u8, DecodeError> {
+        self.data
+            .get(self.pos)
+            .copied()
+            .ok_or(DecodeError::UnexpectedEof { pos: self.pos })
+    }
+
+    /// Consumes and returns the next byte.
+    fn bump(&mut self) -> Result<u8, DecodeError> {
+        let byte = self.peek()?;
+        self.pos += 1;
+        Ok(byte)
+    }
+
+    /// Consumes the next byte, failing if it is not `expected`.
+    fn expect(&mut self, expected: u8) -> Result<(), DecodeError> {
+        let pos = self.pos;
+        let found = self.bump()?;
+        if found == expected {
+            Ok(())
+        } else {
+            Err(DecodeError::UnexpectedByte {
+                pos,
+                expected,
+                found,
+            })
+        }
+    }
+
+    /// Consumes the next `len` bytes and returns them as a slice of the input.
+    ///
+    /// Returns `None` without moving the cursor if fewer than `len` bytes remain.
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(len)?;
+        let slice = self.data.get(self.pos..end)?;
+        self.pos = end;
+        Some(slice)
+    }
+
+    /// Opens one level of list or dictionary nesting.
+    ///
+    /// `start` is the offset of the opening byte, reported if the limit is hit.
+    fn enter_nested(&mut self, start: usize) -> Result<(), DecodeError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(DecodeError::TooDeep {
+                pos: start,
+                limit: MAX_DEPTH,
+            });
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    /// Closes the level of nesting opened by the matching [`Self::enter_nested`].
+    fn leave_nested(&mut self) {
+        self.depth -= 1;
+    }
+
+    /// Decodes the value starting at the current position, dispatching on its first byte.
+    fn decode_value(&mut self) -> Result<Value, DecodeError> {
+        match self.peek()? {
+            b'i' => self.decode_int(),
+            b'0'..=b'9' => self.decode_bytes(),
+            b'l' => self.decode_list(),
+            b'd' => self.decode_dict(),
+            found => Err(DecodeError::UnknownType {
+                pos: self.pos,
+                found,
+            }),
+        }
+    }
+
+    /// Decodes a byte string such as `4:spam` into an owned [`Value::Bytes`].
+    fn decode_bytes(&mut self) -> Result<Value, DecodeError> {
+        let bytes = self.decode_byte_string()?;
+        Ok(Value::Bytes(bytes.to_vec()))
+    }
+
+    /// Reads a byte string such as `4:spam` and returns its contents as a slice of the input.
+    ///
+    /// The length is checked against the remaining input before anything is allocated,
+    /// so a huge declared length fails fast instead of reserving memory.
+    fn decode_byte_string(&mut self) -> Result<&'a [u8], DecodeError> {
+        let start = self.pos;
+        let len = self.decode_digits(b':')?;
+        let remaining = self.data.len().saturating_sub(self.pos);
+
+        usize::try_from(len)
+            .ok()
+            .and_then(|len| self.take(len))
+            .ok_or(DecodeError::LengthOutOfBounds {
+                pos: start,
+                len,
+                remaining,
+            })
+    }
+
+    /// Decodes a list such as `li1e4:spame`.
+    ///
+    /// Nested lists and dictionaries count towards [`MAX_DEPTH`].
+    fn decode_list(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        self.expect(b'l')?;
+        self.enter_nested(start)?;
+
+        let mut items = Vec::new();
+        while self.peek()? != b'e' {
+            items.push(self.decode_value()?);
+        }
+        self.pos += 1;
+
+        self.leave_nested();
+        Ok(Value::List(items))
+    }
+
+    /// Decodes a dictionary such as `d3:bar4:spam3:fooi42ee`.
+    ///
+    /// Keys must be byte strings in strictly increasing byte order, so duplicates are
+    /// rejected too. Nested lists and dictionaries count towards [`MAX_DEPTH`].
+    fn decode_dict(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        self.expect(b'd')?;
+        self.enter_nested(start)?;
+
+        let mut dict = BTreeMap::new();
+        let mut prev_key: Option<&'a [u8]> = None;
+
+        while self.peek()? != b'e' {
+            let key_pos = self.pos;
+            if !self.peek()?.is_ascii_digit() {
+                return Err(DecodeError::InvalidDictKey { pos: key_pos });
+            }
+
+            let key = self.decode_byte_string()?;
+            if prev_key.is_some_and(|prev| key <= prev) {
+                return Err(DecodeError::UnsortedDictKey { pos: key_pos });
+            }
+
+            let value = self.decode_value()?;
+            dict.insert(key.to_vec(), value);
+            prev_key = Some(key);
+        }
+        self.pos += 1;
+
+        self.leave_nested();
+        Ok(Value::Dict(dict))
+    }
+
+    /// Decodes an integer such as `i42e` or `i-7e`.
+    ///
+    /// Negative values are computed as `0 - magnitude` so that `i64::MIN` can be represented.
+    fn decode_int(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        self.expect(b'i')?;
+
+        let negative = self.peek()? == b'-';
+        if negative {
+            self.pos += 1;
+        }
+
+        let digits_start = self.pos;
+        let magnitude = self.decode_digits(b'e')?;
+
+        let value = if negative {
+            if magnitude == 0 {
+                return Err(DecodeError::NegativeZero { pos: start });
+            }
+            0i64.checked_sub_unsigned(magnitude)
+        } else {
+            i64::try_from(magnitude).ok()
+        };
+
+        value
+            .map(Value::Int)
+            .ok_or(DecodeError::NumberOverflow { pos: digits_start })
+    }
+
+    /// Reads decimal digits up to and including `terminator` and returns their value.
+    ///
+    /// Shared by integers (terminated by `e`) and byte-string lengths (terminated by `:`).
+    fn decode_digits(&mut self, terminator: u8) -> Result<u64, DecodeError> {
+        let start = self.pos;
+        let mut n: u64 = 0;
+        let mut count = 0usize;
+        let mut leading_zero = false;
+
+        loop {
+            let pos = self.pos;
+            let byte = self.bump()?;
+            if byte == terminator {
+                break;
+            }
+
+            let digit = match byte {
+                b'0'..=b'9' => u64::from(byte - b'0'),
+                found => return Err(DecodeError::InvalidDigit { pos, found }),
+            };
+
+            if count == 0 {
+                leading_zero = digit == 0;
+            }
+
+            n = n
+                .checked_mul(10)
+                .and_then(|n| n.checked_add(digit))
+                .ok_or(DecodeError::NumberOverflow { pos: start })?;
+
+            count += 1;
+        }
+
+        if count == 0 {
+            return Err(DecodeError::EmptyNumber { pos: start });
+        }
+
+        if leading_zero && count > 1 {
+            return Err(DecodeError::LeadingZero { pos: start });
+        }
+
+        Ok(n)
+    }
+}
