@@ -311,3 +311,153 @@ fn list_depth_resets_between_siblings() {
     let s = format!("l{}{}e", nested(127), nested(127));
     assert!(d(&s).is_ok());
 }
+
+fn dict(entries: Vec<(&[u8], Value)>) -> Value {
+    Value::Dict(entries.into_iter().map(|(k, v)| (k.to_vec(), v)).collect())
+}
+fn nested_dicts(depth: usize) -> String {
+    format!("{}{}", "d1:a".repeat(depth.saturating_sub(1)), "de")
+        + &"e".repeat(depth.saturating_sub(1))
+}
+#[test]
+fn dict_empty() {
+    assert_eq!(d("de"), Ok(dict(vec![])));
+}
+#[test]
+fn dict_two_entries() {
+    assert_eq!(
+        d("d3:bar4:spam3:fooi42ee"),
+        Ok(dict(vec![
+            (b"bar", bytes(b"spam")),
+            (b"foo", Value::Int(42))
+        ]))
+    );
+}
+#[test]
+fn dict_empty_key() {
+    assert_eq!(d("d0:i1ee"), Ok(dict(vec![(b"", Value::Int(1))])));
+}
+#[test]
+fn dict_nested() {
+    assert_eq!(
+        d("d1:ad1:bi1eee"),
+        Ok(dict(vec![(b"a", dict(vec![(b"b", Value::Int(1))]))]))
+    );
+}
+#[test]
+fn dict_list_value() {
+    assert_eq!(
+        d("d1:ali1eee"),
+        Ok(dict(vec![(b"a", Value::List(vec![Value::Int(1)]))]))
+    );
+}
+#[test]
+fn dict_in_list() {
+    assert_eq!(d("ldee"), Ok(Value::List(vec![dict(vec![])])));
+}
+#[test]
+fn dict_key_prefix_sorts_first() {
+    assert_eq!(
+        d("d1:ai1e2:aai2ee"),
+        Ok(dict(vec![(b"a", Value::Int(1)), (b"aa", Value::Int(2))]))
+    );
+}
+#[test]
+fn dict_keys_compare_as_raw_bytes() {
+    assert_eq!(
+        decode(b"d1:Zi1e1:ai2e1:\xffi3ee"),
+        Ok(dict(vec![
+            (b"Z", Value::Int(1)),
+            (b"a", Value::Int(2)),
+            (b"\xff", Value::Int(3))
+        ]))
+    );
+}
+#[test]
+fn dict_unsorted_keys() {
+    assert_eq!(d("d3:fooi1e3:bari2ee"), Err(UnsortedDictKey { pos: 9 }));
+}
+#[test]
+fn dict_duplicate_keys() {
+    assert_eq!(d("d1:ai1e1:ai2ee"), Err(UnsortedDictKey { pos: 7 }));
+}
+#[test]
+fn dict_int_key() {
+    assert_eq!(d("di1ei2ee"), Err(InvalidDictKey { pos: 1 }));
+}
+#[test]
+fn dict_list_key() {
+    assert_eq!(d("dlei1ee"), Err(InvalidDictKey { pos: 1 }));
+}
+#[test]
+fn dict_missing_value() {
+    assert_eq!(
+        d("d1:ae"),
+        Err(UnknownType {
+            pos: 4,
+            found: b'e'
+        })
+    );
+}
+#[test]
+fn dict_unterminated_empty() {
+    assert_eq!(d("d"), Err(UnexpectedEof { pos: 1 }));
+}
+#[test]
+fn dict_unterminated_after_key() {
+    assert_eq!(d("d1:a"), Err(UnexpectedEof { pos: 4 }));
+}
+#[test]
+fn dict_unterminated_after_value() {
+    assert_eq!(d("d1:ai1e"), Err(UnexpectedEof { pos: 7 }));
+}
+#[test]
+fn dict_key_too_long() {
+    assert_eq!(
+        d("d9:ai1ee"),
+        Err(LengthOutOfBounds {
+            pos: 1,
+            len: 9,
+            remaining: 5
+        })
+    );
+}
+#[test]
+fn dict_trailing_data() {
+    assert_eq!(d("dee"), Err(TrailingData { pos: 2 }));
+}
+#[test]
+fn dict_max_depth_ok() {
+    assert!(d(&nested_dicts(128)).is_ok());
+}
+#[test]
+fn dict_too_deep() {
+    assert_eq!(
+        d(&nested_dicts(129)),
+        Err(TooDeep {
+            pos: 128 * 4,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn mixed_too_deep() {
+    let s = format!("{}{}", "ld1:a".repeat(65), "e".repeat(130));
+    assert_eq!(
+        d(&s),
+        Err(TooDeep {
+            pos: 64 * 5,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn dict_hostile_depth() {
+    assert_eq!(
+        d(&"d1:a".repeat(1_000_000)),
+        Err(TooDeep {
+            pos: 128 * 4,
+            limit: 128
+        })
+    );
+}

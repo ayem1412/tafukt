@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::{DecodeError, Value};
 
 /// The deepest nesting of lists and dictionaries the decoder accepts.
@@ -82,12 +84,32 @@ impl<'a> Decoder<'a> {
         Some(slice)
     }
 
+    /// Opens one level of list or dictionary nesting.
+    ///
+    /// `start` is the offset of the opening byte, reported if the limit is hit.
+    fn enter_nested(&mut self, start: usize) -> Result<(), DecodeError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(DecodeError::TooDeep {
+                pos: start,
+                limit: MAX_DEPTH,
+            });
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    /// Closes the level of nesting opened by the matching [`Self::enter_nested`].
+    fn leave_nested(&mut self) {
+        self.depth -= 1;
+    }
+
     /// Decodes the value starting at the current position, dispatching on its first byte.
     fn decode_value(&mut self) -> Result<Value, DecodeError> {
         match self.peek()? {
             b'i' => self.decode_int(),
             b'0'..=b'9' => self.decode_bytes(),
             b'l' => self.decode_list(),
+            b'd' => self.decode_dict(),
             found => Err(DecodeError::UnknownType {
                 pos: self.pos,
                 found,
@@ -95,11 +117,17 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    /// Decodes a byte string such as `4:spam`.
+    /// Decodes a byte string such as `4:spam` into an owned [`Value::Bytes`].
+    fn decode_bytes(&mut self) -> Result<Value, DecodeError> {
+        let bytes = self.decode_byte_string()?;
+        Ok(Value::Bytes(bytes.to_vec()))
+    }
+
+    /// Reads a byte string such as `4:spam` and returns its contents as a slice of the input.
     ///
     /// The length is checked against the remaining input before anything is allocated,
     /// so a huge declared length fails fast instead of reserving memory.
-    fn decode_bytes(&mut self) -> Result<Value, DecodeError> {
+    fn decode_byte_string(&mut self) -> Result<&'a [u8], DecodeError> {
         let start = self.pos;
         let len = self.decode_digits(b':')?;
         let remaining = self.data.len().saturating_sub(self.pos);
@@ -107,7 +135,6 @@ impl<'a> Decoder<'a> {
         usize::try_from(len)
             .ok()
             .and_then(|len| self.take(len))
-            .map(|bytes| Value::Bytes(bytes.to_vec()))
             .ok_or(DecodeError::LengthOutOfBounds {
                 pos: start,
                 len,
@@ -121,14 +148,7 @@ impl<'a> Decoder<'a> {
     fn decode_list(&mut self) -> Result<Value, DecodeError> {
         let start = self.pos;
         self.expect(b'l')?;
-
-        if self.depth >= MAX_DEPTH {
-            return Err(DecodeError::TooDeep {
-                pos: start,
-                limit: MAX_DEPTH,
-            });
-        }
-        self.depth += 1;
+        self.enter_nested(start)?;
 
         let mut items = Vec::new();
         while self.peek()? != b'e' {
@@ -136,8 +156,41 @@ impl<'a> Decoder<'a> {
         }
         self.pos += 1;
 
-        self.depth -= 1;
+        self.leave_nested();
         Ok(Value::List(items))
+    }
+
+    /// Decodes a dictionary such as `d3:bar4:spam3:fooi42ee`.
+    ///
+    /// Keys must be byte strings in strictly increasing byte order, so duplicates are
+    /// rejected too. Nested lists and dictionaries count towards [`MAX_DEPTH`].
+    fn decode_dict(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        self.expect(b'd')?;
+        self.enter_nested(start)?;
+
+        let mut dict = BTreeMap::new();
+        let mut prev_key: Option<&'a [u8]> = None;
+
+        while self.peek()? != b'e' {
+            let key_pos = self.pos;
+            if !self.peek()?.is_ascii_digit() {
+                return Err(DecodeError::InvalidDictKey { pos: key_pos });
+            }
+
+            let key = self.decode_byte_string()?;
+            if prev_key.is_some_and(|prev| key <= prev) {
+                return Err(DecodeError::UnsortedDictKey { pos: key_pos });
+            }
+
+            let value = self.decode_value()?;
+            dict.insert(key.to_vec(), value);
+            prev_key = Some(key);
+        }
+        self.pos += 1;
+
+        self.leave_nested();
+        Ok(Value::Dict(dict))
     }
 
     /// Decodes an integer such as `i42e` or `i-7e`.
