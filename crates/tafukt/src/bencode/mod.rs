@@ -8,7 +8,7 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use decoder::decode;
+pub(crate) use decoder::{decode, find_raw};
 pub(crate) use encoder::encode;
 pub(crate) use error::DecodeError;
 pub(crate) use value::Value;

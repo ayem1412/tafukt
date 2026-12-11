@@ -1,4 +1,4 @@
-use super::{DecodeError::*, Value, decode, encode};
+use super::{DecodeError::*, Value, decode, encode, find_raw};
 
 fn d(s: &str) -> Result<Value, super::DecodeError> {
     decode(s.as_bytes())
@@ -649,4 +649,155 @@ fn dict_unsorted_late_key() {
     let pos = input.len();
     input.extend_from_slice(b"5:k0100i0ee");
     assert_eq!(decode(&input), Err(UnsortedDictKey { pos }));
+}
+
+fn raw<'a>(data: &'a str, key: &str) -> Result<Option<&'a [u8]>, super::DecodeError> {
+    find_raw(data.as_bytes(), key.as_bytes())
+}
+#[test]
+fn find_raw_info_dict() {
+    assert_eq!(
+        raw("d8:announce3:url4:infod6:lengthi5e4:name1:xee", "info"),
+        Ok(Some(&b"d6:lengthi5e4:name1:xe"[..]))
+    );
+}
+#[test]
+fn find_raw_is_a_slice_of_the_input() {
+    let data = b"d1:ai1e4:infod1:xi2eee";
+    let found = find_raw(data, b"info");
+    assert_eq!(found, Ok(data.get(13..21)));
+}
+#[test]
+fn find_raw_matches_encoded_value() {
+    let info = dict(vec![
+        (b"length", Value::Int(1024)),
+        (b"name", bytes(b"file.iso")),
+        (b"piece length", Value::Int(262_144)),
+        (b"pieces", Value::Bytes(vec![0xab; 40])),
+    ]);
+    let torrent = dict(vec![
+        (b"announce", bytes(b"http://tracker.example/announce")),
+        (b"comment", bytes(b"test")),
+        (b"info", info.clone()),
+    ]);
+    let data = encode(&torrent);
+    assert_eq!(find_raw(&data, b"info"), Ok(Some(&encode(&info)[..])));
+}
+#[test]
+fn find_raw_value_types() {
+    let data = "d1:ai42e1:b4:spam1:cli1ei2ee1:dd1:xi1eee";
+    assert_eq!(raw(data, "a"), Ok(Some(&b"i42e"[..])));
+    assert_eq!(raw(data, "b"), Ok(Some(&b"4:spam"[..])));
+    assert_eq!(raw(data, "c"), Ok(Some(&b"li1ei2ee"[..])));
+    assert_eq!(raw(data, "d"), Ok(Some(&b"d1:xi1ee"[..])));
+}
+#[test]
+fn find_raw_skips_nested_values() {
+    assert_eq!(raw("d1:ad1:bli1eee1:ci9ee", "c"), Ok(Some(&b"i9e"[..])));
+}
+#[test]
+fn find_raw_missing_key() {
+    assert_eq!(raw("d1:ai1e1:ci2ee", "b"), Ok(None));
+    assert_eq!(raw("d1:ai1ee", "z"), Ok(None));
+    assert_eq!(raw("de", "info"), Ok(None));
+}
+#[test]
+fn find_raw_key_is_exact_not_prefix() {
+    assert_eq!(raw("d4:infoi1ee", "inf"), Ok(None));
+    assert_eq!(raw("d3:infi1ee", "info"), Ok(None));
+}
+#[test]
+fn find_raw_empty_key() {
+    assert_eq!(raw("d0:i7e1:ai1ee", ""), Ok(Some(&b"i7e"[..])));
+}
+#[test]
+fn find_raw_ignores_nested_keys() {
+    assert_eq!(raw("d1:ad4:infoi1eee", "info"), Ok(None));
+}
+#[test]
+fn find_raw_stops_at_match() {
+    assert_eq!(raw("d1:ai1e1:ai2ee", "a"), Ok(Some(&b"i1e"[..])));
+    assert_eq!(raw("d1:ai1ex", "a"), Ok(Some(&b"i1e"[..])));
+}
+#[test]
+fn find_raw_not_a_dict() {
+    assert_eq!(
+        raw("li1ee", "a"),
+        Err(UnexpectedByte {
+            pos: 0,
+            expected: b'd',
+            found: b'l'
+        })
+    );
+    assert_eq!(
+        raw("i1e", "a"),
+        Err(UnexpectedByte {
+            pos: 0,
+            expected: b'd',
+            found: b'i'
+        })
+    );
+}
+#[test]
+fn find_raw_empty_input() {
+    assert_eq!(raw("", "a"), Err(UnexpectedEof { pos: 0 }));
+}
+#[test]
+fn find_raw_truncated() {
+    assert_eq!(raw("d", "a"), Err(UnexpectedEof { pos: 1 }));
+    assert_eq!(raw("d1:a", "a"), Err(UnexpectedEof { pos: 4 }));
+    assert_eq!(raw("d1:ai1e", "b"), Err(UnexpectedEof { pos: 7 }));
+    assert_eq!(raw("d1:ali1e", "a"), Err(UnexpectedEof { pos: 8 }));
+}
+#[test]
+fn find_raw_invalid_key() {
+    assert_eq!(raw("di1ei2ee", "a"), Err(InvalidDictKey { pos: 1 }));
+}
+#[test]
+fn find_raw_unsorted_before_match() {
+    assert_eq!(
+        raw("d1:bi1e1:ai2e1:ci3ee", "c"),
+        Err(UnsortedDictKey { pos: 7 })
+    );
+}
+#[test]
+fn find_raw_bad_value_before_match() {
+    assert_eq!(raw("d1:ai-0e1:bi1ee", "b"), Err(NegativeZero { pos: 4 }));
+    assert_eq!(
+        raw("d1:ad1:bi1e1:ai2ee1:ci3ee", "c"),
+        Err(UnsortedDictKey { pos: 11 })
+    );
+}
+#[test]
+fn find_raw_too_deep() {
+    let data = format!("d1:a{}", "l".repeat(200));
+    assert_eq!(
+        raw(&data, "b"),
+        Err(TooDeep {
+            pos: 131,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn find_raw_hostile_depth() {
+    let data = format!("d1:a{}", "l".repeat(1_000_000));
+    assert_eq!(
+        raw(&data, "b"),
+        Err(TooDeep {
+            pos: 131,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn find_raw_length_out_of_bounds() {
+    assert_eq!(
+        raw("d1:a9:abce", "a"),
+        Err(LengthOutOfBounds {
+            pos: 4,
+            len: 9,
+            remaining: 4
+        })
+    );
 }
