@@ -573,3 +573,56 @@ fn roundtrip_value() {
     ]);
     assert_eq!(decode(&encode(&value)), Ok(value));
 }
+#[test]
+fn encode_int_digit_boundaries() {
+    for n in [
+        1,
+        9,
+        10,
+        99,
+        100,
+        305,
+        1_000_000_007,
+        i64::MAX - 1,
+        -1,
+        -9,
+        -10,
+        -305,
+        i64::MIN + 1,
+    ] {
+        assert_eq!(encode(&Value::Int(n)), format!("i{n}e").as_bytes());
+    }
+}
+#[test]
+fn encode_int_powers_of_ten() {
+    let mut n: i64 = 1;
+    while let Some(next) = n.checked_mul(10) {
+        assert_eq!(encode(&Value::Int(n)), format!("i{n}e").as_bytes());
+        assert_eq!(
+            encode(&Value::Int(n - 1)),
+            format!("i{}e", n - 1).as_bytes()
+        );
+        assert_eq!(encode(&Value::Int(-n)), format!("i{}e", -n).as_bytes());
+        n = next;
+    }
+}
+#[test]
+fn encode_length_boundaries() {
+    for len in [9, 10, 99, 100, 1000] {
+        let value = Value::Bytes(vec![b'x'; len]);
+        let encoded = encode(&value);
+        assert!(encoded.starts_with(format!("{len}:").as_bytes()));
+        assert_eq!(decode(&encoded), Ok(value));
+    }
+}
+#[test]
+fn roundtrip_many_integers() {
+    let mut n: u64 = 0x9E37_79B9_7F4A_7C15;
+    for _ in 0..10_000 {
+        n ^= n << 13;
+        n ^= n >> 7;
+        n ^= n << 17;
+        let value = Value::Int(n.cast_signed());
+        assert_eq!(decode(&encode(&value)), Ok(value));
+    }
+}
