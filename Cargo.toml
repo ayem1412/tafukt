@@ -8,6 +8,9 @@ rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/ayem1412/tafukt"
 
+[workspace.dependencies]
+criterion = "0.8.2"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
