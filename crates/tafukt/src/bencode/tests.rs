@@ -205,3 +205,109 @@ fn bytes_negative_length() {
 fn bytes_trailing_data() {
     assert_eq!(d("2:abc"), Err(TrailingData { pos: 4 }));
 }
+
+fn nested(depth: usize) -> String {
+    format!("{}{}", "l".repeat(depth), "e".repeat(depth))
+}
+#[test]
+fn list_empty() {
+    assert_eq!(d("le"), Ok(Value::List(vec![])));
+}
+#[test]
+fn list_single() {
+    assert_eq!(d("li1ee"), Ok(Value::List(vec![Value::Int(1)])));
+}
+#[test]
+fn list_mixed() {
+    assert_eq!(
+        d("l4:spami42ee"),
+        Ok(Value::List(vec![bytes(b"spam"), Value::Int(42)]))
+    );
+}
+#[test]
+fn list_nested() {
+    assert_eq!(d("llee"), Ok(Value::List(vec![Value::List(vec![])])));
+}
+#[test]
+fn list_nested_with_siblings() {
+    assert_eq!(
+        d("lli1eei2ee"),
+        Ok(Value::List(vec![
+            Value::List(vec![Value::Int(1)]),
+            Value::Int(2)
+        ]))
+    );
+}
+#[test]
+fn list_contains_e_bytes() {
+    assert_eq!(d("l1:ee"), Ok(Value::List(vec![bytes(b"e")])));
+}
+#[test]
+fn list_unterminated_empty() {
+    assert_eq!(d("l"), Err(UnexpectedEof { pos: 1 }));
+}
+#[test]
+fn list_unterminated_after_item() {
+    assert_eq!(d("li1e"), Err(UnexpectedEof { pos: 4 }));
+}
+#[test]
+fn list_unterminated_nested() {
+    assert_eq!(d("lle"), Err(UnexpectedEof { pos: 3 }));
+}
+#[test]
+fn list_bad_item() {
+    assert_eq!(
+        d("lxe"),
+        Err(UnknownType {
+            pos: 1,
+            found: b'x'
+        })
+    );
+}
+#[test]
+fn list_error_inside_item() {
+    assert_eq!(d("li-0ee"), Err(NegativeZero { pos: 1 }));
+}
+#[test]
+fn list_trailing_data() {
+    assert_eq!(d("lee"), Err(TrailingData { pos: 2 }));
+}
+#[test]
+fn list_stray_end() {
+    assert_eq!(
+        d("e"),
+        Err(UnknownType {
+            pos: 0,
+            found: b'e'
+        })
+    );
+}
+#[test]
+fn list_max_depth_ok() {
+    assert!(d(&nested(128)).is_ok());
+}
+#[test]
+fn list_too_deep() {
+    assert_eq!(
+        d(&nested(129)),
+        Err(TooDeep {
+            pos: 128,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn list_hostile_depth() {
+    assert_eq!(
+        d(&"l".repeat(1_000_000)),
+        Err(TooDeep {
+            pos: 128,
+            limit: 128
+        })
+    );
+}
+#[test]
+fn list_depth_resets_between_siblings() {
+    let s = format!("l{}{}e", nested(127), nested(127));
+    assert!(d(&s).is_ok());
+}

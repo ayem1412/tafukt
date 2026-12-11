@@ -1,5 +1,11 @@
 use super::{DecodeError, Value};
 
+/// The deepest nesting of lists and dictionaries the decoder accepts.
+///
+/// Each level of nesting costs a recursive call, so without a limit a hostile input
+/// such as `llll...` could overflow the stack.
+const MAX_DEPTH: usize = 128;
+
 /// Decodes a single bencode value that spans the whole of `data`.
 ///
 /// # Errors
@@ -22,12 +28,18 @@ struct Decoder<'a> {
     data: &'a [u8],
     /// Offset of the next byte to read.
     pos: usize,
+    /// How many lists and dictionaries are currently open.
+    depth: usize,
 }
 
 impl<'a> Decoder<'a> {
     /// Creates a decoder positioned at the start of `data`.
     fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self {
+            data,
+            pos: 0,
+            depth: 0,
+        }
     }
 
     /// Returns the next byte without consuming it.
@@ -75,6 +87,7 @@ impl<'a> Decoder<'a> {
         match self.peek()? {
             b'i' => self.decode_int(),
             b'0'..=b'9' => self.decode_bytes(),
+            b'l' => self.decode_list(),
             found => Err(DecodeError::UnknownType {
                 pos: self.pos,
                 found,
@@ -100,6 +113,31 @@ impl<'a> Decoder<'a> {
                 len,
                 remaining,
             })
+    }
+
+    /// Decodes a list such as `li1e4:spame`.
+    ///
+    /// Nested lists and dictionaries count towards [`MAX_DEPTH`].
+    fn decode_list(&mut self) -> Result<Value, DecodeError> {
+        let start = self.pos;
+        self.expect(b'l')?;
+
+        if self.depth >= MAX_DEPTH {
+            return Err(DecodeError::TooDeep {
+                pos: start,
+                limit: MAX_DEPTH,
+            });
+        }
+        self.depth += 1;
+
+        let mut items = Vec::new();
+        while self.peek()? != b'e' {
+            items.push(self.decode_value()?);
+        }
+        self.pos += 1;
+
+        self.depth -= 1;
+        Ok(Value::List(items))
     }
 
     /// Decodes an integer such as `i42e` or `i-7e`.
