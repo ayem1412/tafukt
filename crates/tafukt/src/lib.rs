@@ -5,6 +5,10 @@
     reason = "nothing reads bencode yet; metainfo parsing will"
 )]
 mod bencode;
+pub use bencode::DecodeError;
+
+mod metainfo;
+pub use metainfo::{InfoHash, MetainfoError, ParseInfoHashError};
 
 /// Entry points exposed only so the benchmarks can reach crate-private code.
 ///
