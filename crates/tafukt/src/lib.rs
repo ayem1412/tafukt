@@ -1,10 +1,9 @@
 //! A headless BitTorrent engine with a gRPC API.
-#[allow(
-    dead_code,
-    unused_imports,
-    reason = "nothing reads bencode yet; metainfo parsing will"
-)]
 mod bencode;
+pub use bencode::DecodeError;
+
+mod metainfo;
+pub use metainfo::{FileEntry, Info, InfoHash, Metainfo, MetainfoError, ParseInfoHashError};
 
 /// Entry points exposed only so the benchmarks can reach crate-private code.
 ///
@@ -39,5 +38,12 @@ pub mod bench {
     #[must_use]
     pub fn find_raw<'a>(data: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
         bencode::find_raw(data, key).ok().flatten()
+    }
+
+    /// Computes the info-hash of the raw bytes of an `info` dictionary.
+    #[inline]
+    #[must_use]
+    pub fn info_hash(raw_info: &[u8]) -> crate::InfoHash {
+        crate::InfoHash::from_info_bytes(raw_info)
     }
 }

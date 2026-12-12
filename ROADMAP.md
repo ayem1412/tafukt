@@ -6,8 +6,8 @@ the order of later phases as a guide, not a promise.
 
 ## Where we are
 
-Phases 0 and 1 are done. The bencode module decodes, encodes, finds raw values and has
-benchmarks. Next up is metainfo parsing.
+Phases 0 and 1 are done, and phase 2 is nearly there: tafukt parses `.torrent` files and
+computes their info-hash. What's left is the first release on crates.io, then trackers.
 
 ## Phases
 
@@ -25,9 +25,9 @@ benchmarks. Next up is metainfo parsing.
 
 ### 2. Metainfo and the info-hash
 
-- [ ] Parse `.torrent` files: single-file and multi-file layouts
-- [ ] Validate untrusted input: piece length, `pieces` a multiple of 20 bytes, safe file paths
-- [ ] Compute the SHA-1 info-hash from the raw `info` bytes
+- [x] Parse `.torrent` files: single-file and multi-file layouts
+- [x] Validate untrusted input: piece length, `pieces` a multiple of 20 bytes, safe file paths
+- [x] Compute the SHA-1 info-hash from the raw `info` bytes
 - [ ] First release on crates.io (`0.1.0`)
 
 ### 3. Trackers
