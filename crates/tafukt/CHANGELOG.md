@@ -7,20 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.0.2](https://github.com/ayem1412/tafukt/compare/v0.0.1...v0.0.2) - 2026-12-12
+## [0.1.0](https://github.com/ayem1412/tafukt/compare/v0.0.1...v0.1.0) - 2026-12-12
 
 ### Added
 
-- *(metainfo)* parse torrents and compute info-hash  ([#19](https://github.com/ayem1412/tafukt/pull/19))
-- *(bencode)* find the raw bytes of a dict value ([#18](https://github.com/ayem1412/tafukt/pull/18))
-- *(bencode)* add encoder ([#12](https://github.com/ayem1412/tafukt/pull/12))
-- *(bencode)* add bencode decoder ([#11](https://github.com/ayem1412/tafukt/pull/11))
-
-### Other
-
-- Initial commit
+- _(metainfo)_ parse torrents and compute info-hash ([#19](https://github.com/ayem1412/tafukt/pull/19))
+- _(bencode)_ find the raw bytes of a dict value ([#18](https://github.com/ayem1412/tafukt/pull/18))
+- _(bencode)_ add encoder ([#12](https://github.com/ayem1412/tafukt/pull/12))
+- _(bencode)_ add bencode decoder ([#11](https://github.com/ayem1412/tafukt/pull/11))
 
 ### Performance
 
-- *(bencode)* build decoded dictionaries from sorted keys ([#17](https://github.com/ayem1412/tafukt/pull/17))
-- *(bencode)* encode integers without allocating ([#15](https://github.com/ayem1412/tafukt/pull/15))
+- _(bencode)_ build decoded dictionaries from sorted keys ([#17](https://github.com/ayem1412/tafukt/pull/17))
+- _(bencode)_ encode integers without allocating ([#15](https://github.com/ayem1412/tafukt/pull/15))
