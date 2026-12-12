@@ -14,4 +14,5 @@ test:
 check: fmt lint test
 
 bench *args:
-    cargo bench -p tafukt --features bench --bench metainfo -- {{args}}
+    cargo bench -p tafukt --features bench {{args}}
+
