@@ -17,6 +17,7 @@ bench = []
 workspace = true
 
 [dependencies]
+sha1 = "0.11.0"
 thiserror = "2.0.21"
 
 [dev-dependencies]
@@ -24,5 +25,10 @@ criterion.workspace = true
 
 [[bench]]
 name = "bencode"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
+name = "metainfo"
 harness = false
 required-features = ["bench"]

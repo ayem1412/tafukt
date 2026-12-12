@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use sha1::{Digest, Sha1};
 use thiserror::Error;
 
 /// An error returned when a string is not a valid hex info-hash.
@@ -69,20 +70,39 @@ impl InfoHash {
 
         Ok(Self(bytes))
     }
+
+    /// Computes the info-hash of the raw bencoded `info` dictionary.
+    ///
+    /// `raw` must be the exact bytes from the `.torrent` file, as returned by `find_raw`.
+    /// Re-encoding a decoded value could change the bytes and so the hash.
+    pub(crate) fn from_info_bytes(raw: &[u8]) -> Self {
+        Self(Sha1::digest(raw).into())
+    }
 }
 
 impl fmt::Display for InfoHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 {
-            write!(f, "{byte:02x}")?;
+        let mut hex = [0; 40];
+        let (pairs, _) = hex.as_chunks_mut::<2>();
+        for (pair, byte) in pairs.iter_mut().zip(self.0) {
+            *pair = [hex_digit(byte >> 4), hex_digit(byte & 0x0f)];
         }
-        Ok(())
+        f.write_str(str::from_utf8(&hex).map_err(|_| fmt::Error)?)
     }
 }
 
 impl fmt::Debug for InfoHash {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "InfoHash({self})")
+    }
+}
+
+/// Returns the lowercase ASCII hex digit for a value from 0 to 15.
+const fn hex_digit(value: u8) -> u8 {
+    if value < 10 {
+        b'0' + value
+    } else {
+        b'a' + value - 10
     }
 }
 
