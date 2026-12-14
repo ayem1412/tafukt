@@ -5,6 +5,9 @@ pub use bencode::DecodeError;
 mod metainfo;
 pub use metainfo::{FileEntry, Info, InfoHash, Metainfo, MetainfoError, ParseInfoHashError};
 
+mod tracker;
+pub use tracker::{AnnounceRequest, AnnounceResponse, ClientError, Event, PeerId, TrackerError};
+
 /// Entry points exposed only so the benchmarks can reach crate-private code.
 ///
 /// Enabled by the `bench` feature. Not part of the public API.
