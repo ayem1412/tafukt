@@ -1,3 +1,5 @@
+//! Announcing to HTTP trackers over the network.
+
 use std::time::Duration;
 
 use super::{AnnounceRequest, AnnounceResponse, ClientError, TrackerError};

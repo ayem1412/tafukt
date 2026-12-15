@@ -1,3 +1,5 @@
+//! Errors from reading tracker responses and from announcing.
+
 use thiserror::Error;
 
 use crate::bencode::DecodeError;
@@ -33,6 +35,13 @@ pub enum TrackerError {
     #[error("peers length {len} is not a multiple of 6")]
     InvalidPeers {
         /// Length of the `peers` string in bytes.
+        len: usize,
+    },
+
+    /// The compact `peers6` string cannot be split into 18-byte peer entries.
+    #[error("peers6 length {len} is not a multiple of 18")]
+    InvalidPeers6 {
+        /// Length of the `peers6` string in bytes.
         len: usize,
     },
 

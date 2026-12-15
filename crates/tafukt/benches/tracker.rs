@@ -70,6 +70,26 @@ fn compact_peers(count: usize) -> Vec<u8> {
         .collect()
 }
 
+fn compact_peers6(count: usize) -> Vec<u8> {
+    (0..count)
+        .flat_map(|i| {
+            let [_, _, hi, lo] = u32::try_from(i).unwrap_or(0).to_be_bytes();
+            [
+                0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, hi, lo, 0x1a, 0xe1,
+            ]
+        })
+        .collect()
+}
+
+fn response_both(peers: &[u8], peers6: &[u8]) -> Vec<u8> {
+    let mut out = response(peers, "");
+    out.pop();
+    out.extend_from_slice(format!("6:peers6{}:", peers6.len()).as_bytes());
+    out.extend_from_slice(peers6);
+    out.push(b'e');
+    out
+}
+
 fn response(peers: &[u8], extra: &str) -> Vec<u8> {
     let mut out =
         format!("d8:completei120e10:incompletei34e8:intervali1800e{extra}5:peers").into_bytes();
@@ -87,6 +107,12 @@ fn bench_parse(c: &mut Criterion) {
         ("200_peers", response(&compact_peers(200), "")),
         ("1k_peers", response(&compact_peers(1_000), "")),
         ("10k_peers", response(&compact_peers(10_000), "")),
+        ("200_peers6", response_both(&[], &compact_peers6(200))),
+        ("10k_peers6", response_both(&[], &compact_peers6(10_000))),
+        (
+            "50_peers_50_peers6",
+            response_both(&compact_peers(50), &compact_peers6(50)),
+        ),
         ("50_peers_all_fields", {
             let mut data = response(&compact_peers(50), full_extra);
             data.pop();
@@ -115,6 +141,11 @@ fn bench_reject(c: &mut Criterion) {
             b"d14:failure reason20:unregistered torrente".to_vec(),
         ),
         ("odd_peers_10k", response(&odd_peers, "")),
+        ("odd_peers6_10k", {
+            let mut odd_peers6 = compact_peers6(10_000);
+            odd_peers6.push(0);
+            response_both(&[], &odd_peers6)
+        }),
         (
             "non_compact_peers",
             b"d8:intervali1800e5:peersld2:ip7:1.2.3.44:porti6881eeee".to_vec(),

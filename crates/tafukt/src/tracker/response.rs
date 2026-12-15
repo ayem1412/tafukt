@@ -1,6 +1,8 @@
+//! Parsing an HTTP tracker's answer to an announce.
+
 use std::{
     collections::BTreeMap,
-    net::{Ipv4Addr, SocketAddrV4},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
 };
 
 use crate::bencode::{self, Value};
@@ -13,19 +15,27 @@ type Dict = BTreeMap<Vec<u8>, Value>;
 /// A tracker's answer to an announce: when to announce again, and peers to connect to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnnounceResponse {
+    /// Seconds to wait before the next regular announce.
     pub(crate) interval: u32,
+    /// Shortest wait in seconds the tracker allows between announces, if it set one.
     pub(crate) min_interval: Option<u32>,
+    /// Number of seeders, if the tracker said.
     pub(crate) complete: Option<u32>,
+    /// Number of leechers, if the tracker said.
     pub(crate) incomplete: Option<u32>,
+    /// Id to send back on later announces, if the tracker sent one.
     pub(crate) tracker_id: Option<Vec<u8>>,
+    /// The tracker's warning, if it sent one.
     pub(crate) warning: Option<String>,
-    pub(crate) peers: Vec<SocketAddrV4>,
+    /// Peers to connect to: IPv4 first, then IPv6.
+    pub(crate) peers: Vec<SocketAddr>,
 }
 
 impl AnnounceResponse {
     /// Parses the body of an HTTP tracker's announce response.
     ///
-    /// Peers must be in the compact form. Keys this parser does not know are ignored.
+    /// Peers must be in the compact form, IPv4 in `peers` and IPv6 in `peers6`. Keys this
+    /// parser does not know are ignored.
     ///
     /// # Errors
     ///
@@ -90,9 +100,10 @@ impl AnnounceResponse {
         self.warning.as_deref()
     }
 
-    /// Returns the peers the tracker handed out, in the order it sent them.
+    /// Returns the peers the tracker handed out: IPv4 peers first, then IPv6 peers, each in
+    /// the order the tracker sent them.
     #[must_use]
-    pub fn peers(&self) -> &[SocketAddrV4] {
+    pub fn peers(&self) -> &[SocketAddr] {
         &self.peers
     }
 }
@@ -140,39 +151,70 @@ fn take_text(dict: &mut Dict, key: &'static str) -> Result<Option<String>, Track
     }))
 }
 
-/// Removes `peers` from `dict` and parses it as a compact peer list.
+/// Removes `peers` and `peers6` from `dict` and parses them as compact peer lists.
 ///
-/// A missing `peers` key gives an empty list, since some trackers leave it out when they
-/// have no IPv4 peers.
+/// A missing key gives no peers of that family, since trackers leave out a family they have
+/// no peers for.
 ///
 /// # Errors
 ///
 /// Returns [`TrackerError::UnsupportedPeerList`] for the non-compact list form,
-/// [`TrackerError::InvalidPeers`] if the length is not a multiple of 6, and
-/// [`TrackerError::WrongType`] for any other type.
-fn take_peers(dict: &mut Dict) -> Result<Vec<SocketAddrV4>, TrackerError> {
-    match dict.remove(&b"peers"[..]) {
+/// [`TrackerError::InvalidPeers`] or [`TrackerError::InvalidPeers6`] if a length does not
+/// split into whole entries, and [`TrackerError::WrongType`] for any other type.
+fn take_peers(dict: &mut Dict) -> Result<Vec<SocketAddr>, TrackerError> {
+    let v4 = take_compact(dict, "peers")?;
+    let v6 = take_compact(dict, "peers6")?;
+    let mut peers = Vec::with_capacity(v4.len() / 6 + v6.len() / 18);
+    push_compact_peers(&v4, &mut peers)?;
+    push_compact_peers6(&v6, &mut peers)?;
+    Ok(peers)
+}
+
+/// Removes `key` from `dict` and returns its compact peer bytes, empty if it is absent.
+///
+/// # Errors
+///
+/// Returns [`TrackerError::UnsupportedPeerList`] for a list, and
+/// [`TrackerError::WrongType`] for any other type that is not a byte string.
+fn take_compact(dict: &mut Dict, key: &'static str) -> Result<Vec<u8>, TrackerError> {
+    match dict.remove(key.as_bytes()) {
         None => Ok(Vec::new()),
-        Some(Value::Bytes(bytes)) => parse_compact_peers(&bytes),
+        Some(Value::Bytes(bytes)) => Ok(bytes),
         Some(Value::List(_)) => Err(TrackerError::UnsupportedPeerList),
-        Some(_) => Err(TrackerError::WrongType("peers")),
+        Some(_) => Err(TrackerError::WrongType(key)),
     }
 }
 
-/// Parses compact peers: 6 bytes each, a 4-byte IPv4 address then a big-endian port.
+/// Appends compact IPv4 peers to `peers`: 6 bytes each, a 4-byte address then a big-endian
+/// port.
 ///
 /// # Errors
 ///
 /// Returns [`TrackerError::InvalidPeers`] if the length is not a multiple of 6.
-fn parse_compact_peers(bytes: &[u8]) -> Result<Vec<SocketAddrV4>, TrackerError> {
+fn push_compact_peers(bytes: &[u8], peers: &mut Vec<SocketAddr>) -> Result<(), TrackerError> {
     let (chunks, rest) = bytes.as_chunks::<6>();
     if !rest.is_empty() {
         return Err(TrackerError::InvalidPeers { len: bytes.len() });
     }
-    Ok(chunks
-        .iter()
-        .map(|&[a, b, c, d, p1, p2]| {
-            SocketAddrV4::new(Ipv4Addr::new(a, b, c, d), u16::from_be_bytes([p1, p2]))
-        })
-        .collect())
+    peers.extend(chunks.iter().map(|&[a, b, c, d, p1, p2]| {
+        SocketAddr::from((Ipv4Addr::new(a, b, c, d), u16::from_be_bytes([p1, p2])))
+    }));
+    Ok(())
+}
+
+/// Appends compact IPv6 peers to `peers`: 18 bytes each, a 16-byte address then a
+/// big-endian port.
+///
+/// # Errors
+///
+/// Returns [`TrackerError::InvalidPeers6`] if the length is not a multiple of 18.
+fn push_compact_peers6(bytes: &[u8], peers: &mut Vec<SocketAddr>) -> Result<(), TrackerError> {
+    let (chunks, rest) = bytes.as_chunks::<18>();
+    if !rest.is_empty() {
+        return Err(TrackerError::InvalidPeers6 { len: bytes.len() });
+    }
+    peers.extend(chunks.iter().map(|&[address @ .., p1, p2]| {
+        SocketAddr::from((Ipv6Addr::from(address), u16::from_be_bytes([p1, p2])))
+    }));
+    Ok(())
 }
