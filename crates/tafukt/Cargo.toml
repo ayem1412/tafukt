@@ -25,6 +25,7 @@ thiserror = "2.0.21"
 
 [dev-dependencies]
 criterion.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
 [[bench]]
 name = "bencode"
@@ -33,5 +34,10 @@ required-features = ["bench"]
 
 [[bench]]
 name = "metainfo"
+harness = false
+required-features = ["bench"]
+
+[[bench]]
+name = "tracker"
 harness = false
 required-features = ["bench"]

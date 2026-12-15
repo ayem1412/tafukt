@@ -1,4 +1,4 @@
-# Contributing to tafukt
+# Contributing to ⵜⴰⴼⵓⴽⵜ
 
 Thanks for your interest! Bug reports, ideas and pull requests are all welcome.
 
@@ -28,18 +28,18 @@ cargo deny check
 - PRs are squash-merged, so **the PR title becomes the commit message**. It must follow
   [Conventional Commits](https://www.conventionalcommits.org):
 
-  | Prefix      | Use it for                            | Version bump |
-  | ----------- | ------------------------------------- | ------------ |
-  | `feat:`     | a new feature                         | minor        |
-  | `fix:`      | a bug fix                             | patch        |
-  | `perf:`     | a performance improvement             | patch        |
-  | `refactor:` | code changes with no behavior change  | none         |
-  | `docs:`     | documentation only                    | none         |
-  | `test:`     | tests only                            | none         |
-  | `ci:`       | CI/CD changes                         | none         |
-  | `chore:`    | anything else (dependencies, tooling) | none         |
+    | Prefix      | Use it for                            | Version bump |
+    | ----------- | ------------------------------------- | ------------ |
+    | `feat:`     | a new feature                         | minor        |
+    | `fix:`      | a bug fix                             | patch        |
+    | `perf:`     | a performance improvement             | patch        |
+    | `refactor:` | code changes with no behavior change  | none         |
+    | `docs:`     | documentation only                    | none         |
+    | `test:`     | tests only                            | none         |
+    | `ci:`       | CI/CD changes                         | none         |
+    | `chore:`    | anything else (dependencies, tooling) | none         |
 
-  Add `!` for breaking changes, e.g. `feat!: rename AddTorrent to Add`.
+    Add `!` for breaking changes, e.g. `feat!: rename AddTorrent to Add`.
 
 - Keep PRs focused on one change.
 
