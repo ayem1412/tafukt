@@ -1,3 +1,5 @@
+//! The id that names this client to trackers and peers.
+
 /// Client code and version that start every peer id, in the Azureus style.
 const PREFIX: &[u8; 8] = b"-TF0100-";
 
@@ -6,7 +8,10 @@ const PREFIX: &[u8; 8] = b"-TF0100-";
 /// It follows the Azureus convention: the first 8 bytes, `-TF0100-`, name the client and its
 /// version, and the last 12 bytes are random so that every session gets its own id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PeerId([u8; 20]);
+pub struct PeerId(
+    /// The client prefix followed by the random bytes.
+    [u8; 20],
+);
 
 impl PeerId {
     /// Creates a peer id from the client prefix followed by `random`.

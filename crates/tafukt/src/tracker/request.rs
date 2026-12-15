@@ -1,3 +1,5 @@
+//! The parameters of an announce and the URL built from them.
+
 use std::fmt::Write;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_encode};
