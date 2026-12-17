@@ -10,8 +10,8 @@ A headless BitTorrent engine in Rust with a gRPC API
 ## Status
 
 tafukt is early and built from scratch, one piece of the protocol at a time. Today it can read
-`.torrent` files, compute their info-hash and ask HTTP trackers for peers. UDP trackers, peers
-and the daemon come next; see the [roadmap](ROADMAP.md).
+`.torrent` files, compute their info-hash and ask HTTP and UDP trackers for peers. Multiple
+trackers, talking to peers and the daemon come next; see the [roadmap](ROADMAP.md).
 
 ## Usage
 
@@ -56,6 +56,17 @@ let client = reqwest::Client::new();
 let response = announce(&client, tracker, &request).await?;
 println!("{} peers, next announce in {} s", response.peers().len(), response.interval());
 ```
+
+UDP trackers (`udp://` URLs) take the same request and need no HTTP client:
+
+```rust
+use tafukt::announce_udp;
+
+let response = announce_udp("udp://tracker.example.org:6969/announce", &request).await?;
+```
+
+A UDP tracker that doesn't answer is asked again after 5, 10 and 20 seconds before the call
+gives up.
 
 Tracker responses are untrusted too: they are size-capped, and malformed ones become errors
 instead of panics.

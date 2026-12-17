@@ -191,7 +191,10 @@ fn take_compact(dict: &mut Dict, key: &'static str) -> Result<Vec<u8>, TrackerEr
 /// # Errors
 ///
 /// Returns [`TrackerError::InvalidPeers`] if the length is not a multiple of 6.
-fn push_compact_peers(bytes: &[u8], peers: &mut Vec<SocketAddr>) -> Result<(), TrackerError> {
+pub(crate) fn push_compact_peers(
+    bytes: &[u8],
+    peers: &mut Vec<SocketAddr>,
+) -> Result<(), TrackerError> {
     let (chunks, rest) = bytes.as_chunks::<6>();
     if !rest.is_empty() {
         return Err(TrackerError::InvalidPeers { len: bytes.len() });
@@ -208,7 +211,10 @@ fn push_compact_peers(bytes: &[u8], peers: &mut Vec<SocketAddr>) -> Result<(), T
 /// # Errors
 ///
 /// Returns [`TrackerError::InvalidPeers6`] if the length is not a multiple of 18.
-fn push_compact_peers6(bytes: &[u8], peers: &mut Vec<SocketAddr>) -> Result<(), TrackerError> {
+pub(crate) fn push_compact_peers6(
+    bytes: &[u8],
+    peers: &mut Vec<SocketAddr>,
+) -> Result<(), TrackerError> {
     let (chunks, rest) = bytes.as_chunks::<18>();
     if !rest.is_empty() {
         return Err(TrackerError::InvalidPeers6 { len: bytes.len() });

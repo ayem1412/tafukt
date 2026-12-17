@@ -8,6 +8,7 @@ pub use metainfo::{FileEntry, Info, InfoHash, Metainfo, MetainfoError, ParseInfo
 mod tracker;
 pub use tracker::{
     AnnounceRequest, AnnounceResponse, ClientError, Event, PeerId, TrackerError, announce,
+    announce_udp,
 };
 
 /// Entry points exposed only so the benchmarks can reach crate-private code.
@@ -50,5 +51,51 @@ pub mod bench {
     #[must_use]
     pub fn info_hash(raw_info: &[u8]) -> crate::InfoHash {
         crate::InfoHash::from_info_bytes(raw_info)
+    }
+
+    /// Builds a UDP tracker connect request.
+    #[inline]
+    #[must_use]
+    pub fn udp_connect_request(transaction_id: u32) -> Vec<u8> {
+        crate::tracker::udp::connect_request(transaction_id)
+    }
+
+    /// Builds a UDP tracker announce request.
+    #[inline]
+    #[must_use]
+    pub fn udp_announce_request(
+        request: &crate::AnnounceRequest,
+        connection_id: u64,
+        transaction_id: u32,
+        key: u32,
+    ) -> Vec<u8> {
+        crate::tracker::udp::announce_request(request, connection_id, transaction_id, key)
+    }
+
+    /// Reads a UDP tracker connect reply.
+    ///
+    /// # Errors
+    ///
+    /// Returns the parser's error for a malformed or refused reply.
+    #[inline]
+    pub fn udp_parse_connect_reply(
+        packet: &[u8],
+        transaction_id: u32,
+    ) -> Result<Option<u64>, crate::TrackerError> {
+        crate::tracker::udp::parse_connect_reply(packet, transaction_id)
+    }
+
+    /// Reads a UDP tracker announce reply.
+    ///
+    /// # Errors
+    ///
+    /// Returns the parser's error for a malformed or refused reply.
+    #[inline]
+    pub fn udp_parse_announce_reply(
+        packet: &[u8],
+        transaction_id: u32,
+        ipv6: bool,
+    ) -> Result<Option<crate::AnnounceResponse>, crate::TrackerError> {
+        crate::tracker::udp::parse_announce_reply(packet, transaction_id, ipv6)
     }
 }

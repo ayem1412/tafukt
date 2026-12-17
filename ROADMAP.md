@@ -7,8 +7,9 @@ the order of later phases as a guide, not a promise.
 ## Where we are
 
 Phases 0, 1 and 2 are done. tafukt `0.1.0` is on crates.io: it decodes and encodes bencode,
-parses `.torrent` files and computes their info-hash. Phase 3 has started: tafukt can now
-announce to HTTP trackers and read their compact peer lists. Next up is UDP trackers.
+parses `.torrent` files and computes their info-hash. Phase 3 is under way: tafukt can now
+announce to HTTP and UDP trackers and read their IPv4 and IPv6 peer lists. Next up is
+choosing between several trackers and their tiers.
 
 ## Phases
 
@@ -33,8 +34,8 @@ announce to HTTP trackers and read their compact peer lists. Next up is UDP trac
 
 ### 3. Trackers
 
-- [x] HTTP announce with compact peer lists
-- [ ] UDP trackers
+- [x] HTTP announce with compact peer lists, IPv4 and IPv6
+- [x] UDP trackers
 - [ ] Multiple trackers and tiers
 
 ### 4. Peer wire protocol

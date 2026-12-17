@@ -5,34 +5,39 @@ members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.100"
-license = "MIT"
 repository = "https://github.com/ayem1412/tafukt"
+license = "MIT"
 
 [workspace.dependencies]
 criterion = "0.8.2"
 percent-encoding = "2.3.2"
 rand = "0.10.5"
-reqwest = { version = "0.13.5", default-features = false, features = [
+reqwest = {
+  version = "0.13.5",
+  default-features = false,
+  features = [
     "rustls",
-] }
+  ]
+}
 tokio = "1.54.2"
-
-[workspace.lints.rust]
-unsafe_code = "forbid"
-missing_docs = "warn"
-missing_debug_implementations = "warn"
-unreachable_pub = "warn"
-unused_qualifications = "warn"
+url = "2.5.9"
 
 [workspace.lints.clippy]
-pedantic = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }
-multiple_crate_versions = "allow"
-unwrap_used = "warn"
-expect_used = "warn"
-panic = "warn"
-indexing_slicing = "warn"
-todo = "warn"
 dbg_macro = "warn"
-print_stdout = "warn"
+expect_used = "warn"
+indexing_slicing = "warn"
+multiple_crate_versions = "allow"
+panic = "warn"
+pedantic = { level = "warn", priority = -1 }
 print_stderr = "warn"
+print_stdout = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unsafe_code = "forbid"
+unused_qualifications = "warn"

@@ -4,17 +4,34 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "A headless BitTorrent engine with a gRPC API"
-license.workspace = true
-repository.workspace = true
 readme = "../../README.md"
-keywords = ["bittorrent", "torrent", "p2p", "grpc"]
+repository.workspace = true
+license.workspace = true
+keywords = ["bittorrent", "grpc", "p2p", "torrent"]
 categories = ["network-programming"]
 
 [features]
 bench = []
 
-[lints]
-workspace = true
+[[bench]]
+harness = false
+name = "bencode"
+required-features = ["bench"]
+
+[[bench]]
+harness = false
+name = "metainfo"
+required-features = ["bench"]
+
+[[bench]]
+harness = false
+name = "tracker"
+required-features = ["bench"]
+
+[[bench]]
+harness = false
+name = "udp_tracker"
+required-features = ["bench"]
 
 [dependencies]
 percent-encoding.workspace = true
@@ -22,22 +39,12 @@ rand.workspace = true
 reqwest.workspace = true
 sha1 = "0.11.0"
 thiserror = "2.0.21"
+tokio = { workspace = true, features = ["net", "time"] }
+url.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
-[[bench]]
-name = "bencode"
-harness = false
-required-features = ["bench"]
-
-[[bench]]
-name = "metainfo"
-harness = false
-required-features = ["bench"]
-
-[[bench]]
-name = "tracker"
-harness = false
-required-features = ["bench"]
+[lints]
+workspace = true
