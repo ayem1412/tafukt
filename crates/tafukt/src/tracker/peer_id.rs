@@ -32,6 +32,15 @@ impl PeerId {
         Self::new(random)
     }
 
+    /// Creates a peer id from all 20 of its bytes, such as the id a remote peer sent.
+    ///
+    /// Unlike [`PeerId::new`], the bytes are kept as they are: other clients use their own
+    /// prefixes, or none at all.
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 20]) -> Self {
+        Self(bytes)
+    }
+
     /// Returns the 20 bytes of the id, as sent to trackers and peers.
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; 20] {
