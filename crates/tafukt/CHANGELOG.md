@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/ayem1412/tafukt/compare/v0.1.0...v0.1.1) - 2026-12-17
+
+### Added
+
+- *(tracker)* announce to UDP trackers ([#24](https://github.com/ayem1412/tafukt/pull/24))
+- *(tracker)* read IPv6 peers ([#23](https://github.com/ayem1412/tafukt/pull/23))
+- *(tracker)* announce to HTTP trackers ([#21](https://github.com/ayem1412/tafukt/pull/21))
+
 ## [0.1.0](https://github.com/ayem1412/tafukt/compare/v0.0.1...v0.1.0) - 2026-12-12
 
 ### Added
