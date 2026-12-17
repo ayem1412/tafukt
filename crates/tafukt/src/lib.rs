@@ -7,8 +7,8 @@ pub use metainfo::{FileEntry, Info, InfoHash, Metainfo, MetainfoError, ParseInfo
 
 mod tracker;
 pub use tracker::{
-    AnnounceRequest, AnnounceResponse, ClientError, Event, PeerId, TrackerError, announce,
-    announce_udp,
+    AnnounceError, AnnounceRequest, AnnounceResponse, ClientError, Event, PeerId, Tiers,
+    TrackerError, TrackerFailure, announce, announce_http, announce_udp,
 };
 
 /// Entry points exposed only so the benchmarks can reach crate-private code.
@@ -97,5 +97,11 @@ pub mod bench {
         ipv6: bool,
     ) -> Result<Option<crate::AnnounceResponse>, crate::TrackerError> {
         crate::tracker::udp::parse_announce_reply(packet, transaction_id, ipv6)
+    }
+
+    /// Moves the tracker at `index` in tier `tier` to the front of that tier.
+    #[inline]
+    pub fn tiers_promote(tiers: &mut crate::Tiers, tier: usize, index: usize) {
+        tiers.promote(tier, index);
     }
 }

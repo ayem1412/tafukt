@@ -101,4 +101,30 @@ pub enum ClientError {
     /// The tracker URL is not a `udp://` URL with a host and a port.
     #[error("not a valid udp:// tracker URL")]
     InvalidUrl,
+
+    /// The tracker URL does not start with `http://`, `https://` or `udp://`.
+    #[error("unsupported tracker URL scheme")]
+    UnsupportedScheme,
+}
+
+/// An error encountered while announcing to a list of trackers.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum AnnounceError {
+    /// The list holds no tracker to try.
+    #[error("no tracker to announce to")]
+    NoTrackers,
+
+    /// Every tracker in the list failed. The failures are in the order the trackers were tried.
+    #[error("all {} trackers failed", .0.len())]
+    AllFailed(Vec<TrackerFailure>),
+}
+
+/// A tracker that failed to answer an announce, and why.
+#[derive(Debug)]
+pub struct TrackerFailure {
+    /// The URL of the tracker that failed.
+    pub url: String,
+    /// The reason it failed.
+    pub error: ClientError,
 }

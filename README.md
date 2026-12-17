@@ -10,8 +10,9 @@ A headless BitTorrent engine in Rust with a gRPC API
 ## Status
 
 tafukt is early and built from scratch, one piece of the protocol at a time. Today it can read
-`.torrent` files, compute their info-hash and ask HTTP and UDP trackers for peers. Multiple
-trackers, talking to peers and the daemon come next; see the [roadmap](ROADMAP.md).
+`.torrent` files, compute their info-hash and ask HTTP and UDP trackers for peers, trying a
+torrent's trackers tier by tier. Talking to peers and the daemon come next; see the
+[roadmap](ROADMAP.md).
 
 ## Usage
 
@@ -36,10 +37,10 @@ file sizes, and file paths can't point outside the download folder.
 ### Asking a tracker for peers
 
 ```rust
-use tafukt::{AnnounceRequest, Event, Metainfo, PeerId, announce};
+use tafukt::{AnnounceRequest, Event, Metainfo, PeerId, Tiers, announce};
 
 let torrent = Metainfo::from_bytes(&std::fs::read("debian.torrent")?)?;
-let tracker = torrent.announce().ok_or("no tracker")?;
+let mut trackers = Tiers::from_metainfo(&torrent);
 
 let request = AnnounceRequest {
     info_hash: torrent.info_hash(),
@@ -53,15 +54,21 @@ let request = AnnounceRequest {
 };
 
 let client = reqwest::Client::new();
-let response = announce(&client, tracker, &request).await?;
+let response = announce(&client, &mut trackers, &request).await?;
 println!("{} peers, next announce in {} s", response.peers().len(), response.interval());
 ```
 
-UDP trackers (`udp://` URLs) take the same request and need no HTTP client:
+`announce` follows the torrent's `announce-list`: it tries the tiers in order and the trackers
+of each tier in a random order, and stops at the first one that answers. That tracker moves to
+the front of its tier, so keep `trackers` around and it is asked first next time. HTTP(S) and
+UDP trackers are both handled. If every tracker fails, the error lists each one and why.
+
+To talk to one tracker directly, use `announce_http` or `announce_udp`:
 
 ```rust
-use tafukt::announce_udp;
+use tafukt::{announce_http, announce_udp};
 
+let response = announce_http(&client, "https://tracker.example.org/announce", &request).await?;
 let response = announce_udp("udp://tracker.example.org:6969/announce", &request).await?;
 ```
 
