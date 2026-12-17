@@ -25,7 +25,7 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// Returns [`ClientError::ResponseTooLarge`] if the body is over 1 MiB, and
 /// [`ClientError::Tracker`] if the tracker refused the announce or sent a response that
 /// cannot be parsed.
-pub async fn announce(
+pub async fn announce_http(
     client: &reqwest::Client,
     base: &str,
     request: &AnnounceRequest,

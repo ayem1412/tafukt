@@ -25,6 +25,11 @@ required-features = ["bench"]
 
 [[bench]]
 harness = false
+name = "tiers"
+required-features = ["bench"]
+
+[[bench]]
+harness = false
 name = "tracker"
 required-features = ["bench"]
 
@@ -48,3 +53,4 @@ tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
 [lints]
 workspace = true
+

@@ -1,4 +1,4 @@
-# Roadmap
+# ⵜⴰⴼⵓⴽⵜ roadmap
 
 tafukt is a headless BitTorrent engine written from scratch in Rust and controlled over gRPC.
 This file tracks where the project is and what comes next. Plans change as we learn, so treat
@@ -6,10 +6,13 @@ the order of later phases as a guide, not a promise.
 
 ## Where we are
 
-Phases 0, 1 and 2 are done. tafukt `0.1.0` is on crates.io: it decodes and encodes bencode,
-parses `.torrent` files and computes their info-hash. Phase 3 is under way: tafukt can now
-announce to HTTP and UDP trackers and read their IPv4 and IPv6 peer lists. Next up is
-choosing between several trackers and their tiers.
+Phases 0 to 3 are done. tafukt is on crates.io: it decodes and encodes bencode, parses
+`.torrent` files, computes their info-hash, announces to HTTP and UDP trackers, reads their
+IPv4 and IPv6 peer lists, and tries a torrent's trackers tier by tier.
+Next up is the peer wire protocol.
+
+Each item below names the BitTorrent Enhancement Proposals (BEPs) it implements. The
+[BEP support](#bep-support) table at the end lists them all in one place.
 
 ## Phases
 
@@ -27,42 +30,42 @@ choosing between several trackers and their tiers.
 
 ### 2. Metainfo and the info-hash (done)
 
-- [x] Parse `.torrent` files: single-file and multi-file layouts
+- [x] Parse `.torrent` files: single-file and multi-file layouts ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
 - [x] Validate untrusted input: piece length, `pieces` a multiple of 20 bytes, safe file paths
-- [x] Compute the SHA-1 info-hash from the raw `info` bytes
+- [x] Compute the SHA-1 info-hash from the raw `info` bytes ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
 - [x] First release on crates.io (`0.1.0`)
 
-### 3. Trackers
+### 3. Trackers (done)
 
-- [x] HTTP announce with compact peer lists, IPv4 and IPv6
-- [x] UDP trackers
-- [ ] Multiple trackers and tiers
+- [x] HTTP announce with compact peer lists, IPv4 and IPv6 ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html), [BEP 23](https://www.bittorrent.org/beps/bep_0023.html), [BEP 7](https://www.bittorrent.org/beps/bep_0007.html))
+- [x] UDP trackers ([BEP 15](https://www.bittorrent.org/beps/bep_0015.html))
+- [x] Multiple trackers and tiers ([BEP 12](https://www.bittorrent.org/beps/bep_0012.html))
 
 ### 4. Peer wire protocol
 
-- [ ] Handshake
-- [ ] Core messages: bitfield, have, request, piece, cancel
+- [ ] Handshake ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
+- [ ] Core messages: bitfield, have, request, piece, cancel ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
 - [ ] Download one piece from one peer and verify its hash
 
 ### 5. Storage and piece management
 
 - [ ] Write pieces to disk, including multi-file torrents
 - [ ] Resume a partial download by re-checking pieces
-- [ ] Piece picker: rarest first, endgame mode
+- [ ] Piece picker: rarest first, endgame mode ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
 - [ ] Download from many peers at once
 
 ### 6. Uploading and fairness
 
 - [ ] Serve pieces to peers
-- [ ] Choking: tit-for-tat and optimistic unchoke
+- [ ] Choking: tit-for-tat and optimistic unchoke ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
 - [ ] Rate limits and connection limits
 
 ### 7. DHT and magnet links
 
-- [ ] DHT node and routing table
+- [ ] DHT node and routing table ([BEP 5](https://www.bittorrent.org/beps/bep_0005.html))
 - [ ] Peer lookup through the DHT
-- [ ] Extension protocol and metadata exchange, so magnet links work
-- [ ] Peer exchange
+- [ ] Extension protocol and metadata exchange, so magnet links work ([BEP 10](https://www.bittorrent.org/beps/bep_0010.html), [BEP 9](https://www.bittorrent.org/beps/bep_0009.html))
+- [ ] Peer exchange ([BEP 11](https://www.bittorrent.org/beps/bep_0011.html))
 
 ### 8. The daemon and gRPC API
 
@@ -80,7 +83,23 @@ choosing between several trackers and their tiers.
 ## Maybe later
 
 - Zero-copy bencode values, once real DHT traffic shows where the time goes
-- Peer connections over uTP
+- Peer connections over uTP ([BEP 29](https://www.bittorrent.org/beps/bep_0029.html))
 - Protocol encryption
-- BitTorrent v2 and hybrid torrents
+- BitTorrent v2 and hybrid torrents ([BEP 52](https://www.bittorrent.org/beps/bep_0052.html))
 - IPv6 and NAT traversal
+
+## BEP support
+
+| BEP                                                 | Title                                      | Status                                            |
+| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
+| [3](https://www.bittorrent.org/beps/bep_0003.html)  | The BitTorrent protocol                    | Metainfo and HTTP tracker done, peer wire planned |
+| [7](https://www.bittorrent.org/beps/bep_0007.html)  | IPv6 tracker extension                     | Done                                              |
+| [12](https://www.bittorrent.org/beps/bep_0012.html) | Multitracker metadata extension            | Done                                              |
+| [15](https://www.bittorrent.org/beps/bep_0015.html) | UDP tracker protocol                       | Done                                              |
+| [23](https://www.bittorrent.org/beps/bep_0023.html) | Tracker returns compact peer lists         | Done                                              |
+| [5](https://www.bittorrent.org/beps/bep_0005.html)  | DHT protocol                               | Planned                                           |
+| [9](https://www.bittorrent.org/beps/bep_0009.html)  | Extension for peers to send metadata files | Planned                                           |
+| [10](https://www.bittorrent.org/beps/bep_0010.html) | Extension protocol                         | Planned                                           |
+| [11](https://www.bittorrent.org/beps/bep_0011.html) | Peer exchange                              | Planned                                           |
+| [29](https://www.bittorrent.org/beps/bep_0029.html) | uTorrent transport protocol                | Maybe later                                       |
+| [52](https://www.bittorrent.org/beps/bep_0052.html) | BitTorrent v2                              | Maybe later                                       |

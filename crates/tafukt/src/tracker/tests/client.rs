@@ -7,7 +7,7 @@ use tokio::{
 };
 
 use crate::{
-    AnnounceRequest, AnnounceResponse, ClientError, InfoHash, PeerId, TrackerError, announce,
+    AnnounceRequest, AnnounceResponse, ClientError, InfoHash, PeerId, TrackerError, announce_http,
 };
 
 const LIMIT: usize = 1024 * 1024;
@@ -84,7 +84,7 @@ fn response_of_size(total: usize) -> Vec<u8> {
 
 async fn announce_to(response: Vec<u8>) -> Result<AnnounceResponse, ClientError> {
     let (base, server) = serve(response).await;
-    let result = announce(&reqwest::Client::new(), &base, &request()).await;
+    let result = announce_http(&reqwest::Client::new(), &base, &request()).await;
     server.abort();
     result
 }
@@ -103,7 +103,7 @@ async fn parses_successful_announce() {
 #[tokio::test]
 async fn sends_announce_query() {
     let (base, server) = serve(http("200 OK", b"d8:intervali1ee")).await;
-    announce(&reqwest::Client::new(), &base, &request())
+    announce_http(&reqwest::Client::new(), &base, &request())
         .await
         .unwrap();
     let line = server.await.unwrap();
@@ -119,7 +119,7 @@ async fn sends_announce_query() {
 async fn keeps_passkey_in_base() {
     let (base, server) = serve(http("200 OK", b"d8:intervali1ee")).await;
     let base = format!("{base}?passkey=abc");
-    announce(&reqwest::Client::new(), &base, &request())
+    announce_http(&reqwest::Client::new(), &base, &request())
         .await
         .unwrap();
     let line = server.await.unwrap();
@@ -237,12 +237,12 @@ async fn unreachable_tracker_is_http_error() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/announce", listener.local_addr().unwrap());
     drop(listener);
-    let result = announce(&reqwest::Client::new(), &base, &request()).await;
+    let result = announce_http(&reqwest::Client::new(), &base, &request()).await;
     assert!(matches!(result, Err(ClientError::Http(_))), "{result:?}");
 }
 
 #[tokio::test]
 async fn invalid_url_is_http_error() {
-    let result = announce(&reqwest::Client::new(), "not a url", &request()).await;
+    let result = announce_http(&reqwest::Client::new(), "not a url", &request()).await;
     assert!(matches!(result, Err(ClientError::Http(_))), "{result:?}");
 }
