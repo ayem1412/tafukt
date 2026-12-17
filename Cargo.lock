@@ -1379,6 +1379,7 @@ dependencies = [
  "sha1",
  "thiserror",
  "tokio",
+ "url",
 ]
 
 [[package]]

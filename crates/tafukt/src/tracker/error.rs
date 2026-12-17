@@ -6,7 +6,8 @@ use crate::bencode::DecodeError;
 
 /// An error encountered while reading a tracker's announce response.
 ///
-/// Fields are named by their key in the response, such as `"interval"` or `"peers"`.
+/// For HTTP trackers, fields are named by their key in the response, such as `"interval"` or
+/// `"peers"`. For UDP trackers, the errors describe the packet as a whole.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TrackerError {
@@ -48,9 +49,28 @@ pub enum TrackerError {
     /// The tracker sent peers as a list of dictionaries instead of the compact form.
     #[error("tracker sent a non-compact peer list")]
     UnsupportedPeerList,
+
+    /// A UDP packet is shorter than its type requires.
+    #[error("packet has {got} bytes but at least {needed} are required")]
+    Truncated {
+        /// Smallest size in bytes that the packet type can have.
+        needed: usize,
+        /// Size in bytes of the packet that arrived.
+        got: usize,
+    },
+
+    /// A UDP packet carries an action other than the one that was expected, such as a connect
+    /// reply where an announce reply should be.
+    #[error("packet has action {got}, expected {expected}")]
+    UnexpectedAction {
+        /// The action the reply should have carried.
+        expected: u32,
+        /// The action the packet carries.
+        got: u32,
+    },
 }
 
-/// An error encountered while announcing to an HTTP tracker.
+/// An error encountered while announcing to a tracker.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum ClientError {
@@ -69,4 +89,16 @@ pub enum ClientError {
         /// Largest body size accepted, in bytes.
         limit: usize,
     },
+
+    /// The UDP socket could not be bound, connected, written to or read from.
+    #[error("UDP socket failed")]
+    Io(#[from] std::io::Error),
+
+    /// A UDP tracker did not answer, even after every retry.
+    #[error("tracker did not answer in time")]
+    Timeout,
+
+    /// The tracker URL is not a `udp://` URL with a host and a port.
+    #[error("not a valid udp:// tracker URL")]
+    InvalidUrl,
 }
