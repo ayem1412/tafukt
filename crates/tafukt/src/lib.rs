@@ -12,7 +12,9 @@ pub use tracker::{
 };
 
 mod peer;
-pub use peer::{ConnectionError, Handshake, HandshakeError};
+pub use peer::{
+    BlockRequest, ConnectionError, Handshake, HandshakeError, Message, MessageError, PeerConnection,
+};
 
 /// Entry points exposed only so the benchmarks can reach crate-private code.
 ///
