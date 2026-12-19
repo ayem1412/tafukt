@@ -9,13 +9,20 @@ use tokio::{
     time,
 };
 
-use super::{ConnectionError, Handshake, HandshakeError, Message};
+use super::{ConnectionError, Handshake, HandshakeError, Message, PieceDownload};
+use crate::Info;
 
 /// Longest time a peer gets to accept the connection and answer the handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Starting capacity of the read buffer: room for a 16 KiB block and the next message.
 const READ_CAPACITY: usize = 32 * 1024;
+
+/// Number of block requests kept in flight at once during a download.
+const PIPELINE: usize = 5;
+
+/// Longest wait for the next message during a download.
+const MESSAGE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// An open connection to a peer that has answered our handshake for the same torrent.
 #[derive(Debug)]
@@ -100,6 +107,66 @@ impl PeerConnection {
                 });
             }
         }
+    }
+
+    /// Downloads piece `index` from the peer and returns its bytes once they match the hash.
+    ///
+    /// Tells the peer we are interested, waits to be unchoked, then keeps five block requests
+    /// in flight until the piece is complete. Each message must arrive within 30 seconds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConnectionError::Piece`] if the torrent has no such piece, the peer sends a
+    /// block we did not ask for or the piece fails its hash check; [`ConnectionError::Choked`]
+    /// if the peer chokes us before the piece is complete; [`ConnectionError::Timeout`] if the
+    /// peer goes quiet; and the errors of [`recv`](Self::recv) and [`send`](Self::send).
+    pub async fn download_piece(
+        &mut self,
+        info: &Info,
+        index: u32,
+    ) -> Result<Vec<u8>, ConnectionError> {
+        self.download_piece_within(info, index, MESSAGE_TIMEOUT)
+            .await
+    }
+
+    /// Does what [`PeerConnection::download_piece`] does, with `timeout` as the limit for each
+    /// message.
+    pub(crate) async fn download_piece_within(
+        &mut self,
+        info: &Info,
+        index: u32,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, ConnectionError> {
+        let mut piece = PieceDownload::from_info(info, index)?;
+
+        self.send(&Message::Interested).await?;
+        while self.recv_within(timeout).await? != Message::Unchoke {}
+
+        for request in std::iter::from_fn(|| piece.next_request()).take(PIPELINE) {
+            self.send(&Message::Request(request)).await?;
+        }
+
+        loop {
+            match self.recv_within(timeout).await? {
+                Message::Piece { index, begin, data } if index == piece.index() => {
+                    if piece.add_block(begin, &data)? {
+                        return Ok(piece.finish()?);
+                    }
+                    if let Some(request) = piece.next_request() {
+                        self.send(&Message::Request(request)).await?;
+                    }
+                }
+                Message::Choke => return Err(ConnectionError::Choked),
+                _ => {}
+            }
+        }
+    }
+
+    /// Waits for the next message, giving up after `timeout`.
+    async fn recv_within(&mut self, timeout: Duration) -> Result<Message, ConnectionError> {
+        time::timeout(timeout, self.recv())
+            .await
+            .unwrap_or(Err(ConnectionError::Timeout))
     }
 
     /// Opens the connection and swaps handshakes, with no time limit.

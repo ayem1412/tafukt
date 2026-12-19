@@ -13,7 +13,8 @@ pub use tracker::{
 
 mod peer;
 pub use peer::{
-    BlockRequest, ConnectionError, Handshake, HandshakeError, Message, MessageError, PeerConnection,
+    BlockRequest, ConnectionError, Handshake, HandshakeError, Message, MessageError,
+    PeerConnection, PieceDownload, PieceError,
 };
 
 /// Entry points exposed only so the benchmarks can reach crate-private code.

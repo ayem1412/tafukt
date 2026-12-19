@@ -85,6 +85,24 @@ impl Info {
         self.total_length
     }
 
+    /// Returns the size in bytes of the piece at `index`, or `None` if there is no such piece.
+    ///
+    /// Every piece is [`piece_length`](Self::piece_length) bytes long except the last, which
+    /// holds what is left.
+    #[must_use]
+    pub fn piece_size(&self, index: u32) -> Option<u64> {
+        let index = usize::try_from(index).ok()?;
+        let count = self.pieces.len();
+        if index >= count {
+            return None;
+        }
+        if index + 1 < count {
+            return Some(self.piece_length);
+        }
+        let before = self.piece_length.checked_mul(u64::try_from(index).ok()?)?;
+        self.total_length.checked_sub(before)
+    }
+
     /// Returns `true` if the torrent uses the multi-file layout, with files inside a folder
     /// called [`name`](Self::name).
     #[must_use]

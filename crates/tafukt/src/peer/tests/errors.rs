@@ -1,6 +1,6 @@
 //! Tests for the messages of the peer errors.
 
-use crate::{ConnectionError, HandshakeError, MessageError};
+use crate::{ConnectionError, HandshakeError, MessageError, PieceError};
 
 #[test]
 fn invalid_protocol_length_message() {
@@ -88,5 +88,43 @@ fn closed_message() {
     assert_eq!(
         ConnectionError::Closed.to_string(),
         "peer closed the connection"
+    );
+}
+
+#[test]
+fn piece_error_messages() {
+    assert_eq!(
+        PieceError::InvalidIndex(7).to_string(),
+        "piece 7 does not exist"
+    );
+    assert_eq!(
+        PieceError::TooLarge(5_000_000_000).to_string(),
+        "piece is 5000000000 bytes long, too large to download"
+    );
+    assert_eq!(
+        PieceError::UnexpectedBlock { begin: 100, len: 3 }.to_string(),
+        "unexpected block of 3 bytes at offset 100"
+    );
+    assert_eq!(
+        PieceError::DuplicateBlock(16_384).to_string(),
+        "block at offset 16384 arrived twice"
+    );
+    assert_eq!(
+        PieceError::HashMismatch(2).to_string(),
+        "piece 2 failed its hash check"
+    );
+}
+
+#[test]
+fn connection_error_shows_piece_error() {
+    let error = ConnectionError::from(PieceError::HashMismatch(2));
+    assert_eq!(error.to_string(), "piece 2 failed its hash check");
+}
+
+#[test]
+fn choked_message() {
+    assert_eq!(
+        ConnectionError::Choked.to_string(),
+        "peer choked us during the download"
     );
 }

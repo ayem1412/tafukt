@@ -3,14 +3,16 @@
 
 use std::{net::SocketAddr, time::Duration};
 
+use sha1::{Digest, Sha1};
+
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
 };
 
 use crate::{
-    BlockRequest, ConnectionError, Handshake, HandshakeError, InfoHash, Message, MessageError,
-    PeerConnection, PeerId,
+    BlockRequest, ConnectionError, Handshake, HandshakeError, Info, InfoHash, Message,
+    MessageError, PeerConnection, PeerId, PieceError,
 };
 
 /// Info-hash of the torrent every test asks for.
@@ -556,4 +558,376 @@ async fn exchanges_messages_both_ways() {
         peer.await.unwrap().to_vec(),
         encode_all(&[Message::Request(BLOCK)])
     );
+}
+
+/// Size of a block in bytes.
+const BLOCK_SIZE: usize = 16 * 1024;
+
+/// Builds an `Info` for `data` cut into pieces of `piece_length` bytes, with the right hashes.
+fn info_for(data: &[u8], piece_length: usize) -> Info {
+    Info {
+        name: "file".to_owned(),
+        piece_length: piece_length as u64,
+        pieces: data
+            .chunks(piece_length)
+            .map(|chunk| Sha1::digest(chunk).into())
+            .collect(),
+        files: Vec::new(),
+        total_length: data.len() as u64,
+        multi_file: false,
+        private: false,
+    }
+}
+
+/// Builds `len` bytes of recognisable data.
+fn bytes(len: usize) -> Vec<u8> {
+    (0..=255u8).cycle().take(len).collect()
+}
+
+/// Reads one message from a client on `stream`, keeping leftover bytes in `buf`.
+async fn read_message(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Message {
+    loop {
+        if let Some((message, used)) = Message::decode(buf).unwrap() {
+            buf.drain(..used);
+            return message;
+        }
+        assert_ne!(
+            stream.read_buf(buf).await.unwrap(),
+            0,
+            "client closed the connection"
+        );
+    }
+}
+
+/// Builds the `piece` message that answers `request` with bytes from `piece_data`.
+fn answer(request: BlockRequest, piece_data: &[u8]) -> Message {
+    let start = request.begin as usize;
+    let end = start + request.length as usize;
+    Message::Piece {
+        index: request.index,
+        begin: request.begin,
+        data: piece_data[start..end].to_vec(),
+    }
+}
+
+/// Plays a well-behaved seeder of `piece_data`: waits for `interested`, unchokes, then answers
+/// every request. Returns the largest number of requests that were in flight at once.
+async fn seed(mut stream: TcpStream, piece_data: Vec<u8>) -> usize {
+    let mut buf = Vec::new();
+    assert_eq!(
+        read_message(&mut stream, &mut buf).await,
+        Message::Interested
+    );
+    stream
+        .write_all(&encode_all(&[Message::Unchoke]))
+        .await
+        .unwrap();
+
+    let blocks = piece_data.len().div_ceil(BLOCK_SIZE);
+    let mut answered = 0;
+    let mut most_in_flight = 0;
+    let mut pending = Vec::new();
+    while answered < blocks {
+        if pending.is_empty() {
+            pending.push(read_message(&mut stream, &mut buf).await);
+        }
+        let _ = stream.try_read_buf(&mut buf);
+        while let Some((message, used)) = Message::decode(&buf).unwrap() {
+            buf.drain(..used);
+            pending.push(message);
+        }
+        most_in_flight = most_in_flight.max(pending.len());
+        let Message::Request(request) = pending.remove(0) else {
+            panic!("expected a request");
+        };
+        stream
+            .write_all(&encode_all(&[answer(request, &piece_data)]))
+            .await
+            .unwrap();
+        answered += 1;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    most_in_flight
+}
+
+#[tokio::test]
+async fn downloads_and_verifies_a_piece() {
+    let data = bytes(300_000);
+    let info = info_for(&data, 131_072);
+    let piece_data = data[131_072..262_144].to_vec();
+    let (mut connection, peer) =
+        handshaken_peer(move |stream| async move { seed(stream, piece_data).await }).await;
+
+    let downloaded = connection.download_piece(&info, 1).await.unwrap();
+    assert_eq!(downloaded, &data[131_072..262_144]);
+    let most_in_flight = peer.await.unwrap();
+    assert!(most_in_flight > 1, "requests were not pipelined");
+    assert!(most_in_flight <= 5, "{most_in_flight} requests in flight");
+}
+
+#[tokio::test]
+async fn downloads_short_last_piece() {
+    let data = bytes(300_000);
+    let info = info_for(&data, 131_072);
+    let piece_data = data[262_144..].to_vec();
+    let (mut connection, _peer) =
+        handshaken_peer(move |stream| async move { seed(stream, piece_data).await }).await;
+
+    let downloaded = connection.download_piece(&info, 2).await.unwrap();
+    assert_eq!(downloaded, &data[262_144..]);
+}
+
+#[tokio::test]
+async fn downloads_one_block_piece() {
+    let data = bytes(100);
+    let info = info_for(&data, 100);
+    let piece_data = data.clone();
+    let (mut connection, _peer) =
+        handshaken_peer(move |stream| async move { seed(stream, piece_data).await }).await;
+
+    assert_eq!(connection.download_piece(&info, 0).await.unwrap(), data);
+}
+
+#[tokio::test]
+async fn skips_messages_before_unchoke_and_between_blocks() {
+    let data = bytes(BLOCK_SIZE * 2);
+    let info = info_for(&data, data.len());
+    let piece_data = data.clone();
+    let (mut connection, _peer) = handshaken_peer(move |mut stream| async move {
+        let mut buf = Vec::new();
+        read_message(&mut stream, &mut buf).await;
+        let before = [
+            Message::Bitfield(vec![0x80]),
+            Message::Have(0),
+            Message::KeepAlive,
+            Message::Choke,
+            Message::Port(6881),
+            Message::Unchoke,
+        ];
+        stream.write_all(&encode_all(&before)).await.unwrap();
+        for _ in 0..2 {
+            let Message::Request(request) = read_message(&mut stream, &mut buf).await else {
+                panic!("expected a request");
+            };
+            let replies = [
+                Message::KeepAlive,
+                Message::Have(3),
+                answer(request, &piece_data),
+            ];
+            stream.write_all(&encode_all(&replies)).await.unwrap();
+        }
+        stream
+    })
+    .await;
+
+    assert_eq!(connection.download_piece(&info, 0).await.unwrap(), data);
+}
+
+#[tokio::test]
+async fn ignores_blocks_of_other_pieces() {
+    let data = bytes(BLOCK_SIZE);
+    let info = info_for(&data, data.len());
+    let piece_data = data.clone();
+    let (mut connection, _peer) = handshaken_peer(move |mut stream| async move {
+        let mut buf = Vec::new();
+        read_message(&mut stream, &mut buf).await;
+        stream
+            .write_all(&encode_all(&[Message::Unchoke]))
+            .await
+            .unwrap();
+        let Message::Request(request) = read_message(&mut stream, &mut buf).await else {
+            panic!("expected a request");
+        };
+        let stray = Message::Piece {
+            index: 9,
+            begin: 0,
+            data: vec![0; 10],
+        };
+        stream
+            .write_all(&encode_all(&[stray, answer(request, &piece_data)]))
+            .await
+            .unwrap();
+        stream
+    })
+    .await;
+
+    assert_eq!(connection.download_piece(&info, 0).await.unwrap(), data);
+}
+
+#[tokio::test]
+async fn sends_interested_then_requests_in_order() {
+    let data = bytes(BLOCK_SIZE * 3);
+    let info = info_for(&data, data.len());
+    let (mut connection, peer) = handshaken_peer(|mut stream| async move {
+        let mut buf = Vec::new();
+        let mut seen = vec![read_message(&mut stream, &mut buf).await];
+        stream
+            .write_all(&encode_all(&[Message::Unchoke]))
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            seen.push(read_message(&mut stream, &mut buf).await);
+        }
+        seen
+    })
+    .await;
+
+    let result = connection.download_piece_within(&info, 0, SHORT).await;
+    assert!(result.is_err());
+    let seen = peer.await.unwrap();
+    assert_eq!(seen[0], Message::Interested);
+    for (i, message) in seen[1..].iter().enumerate() {
+        let begin = u32::try_from(i * BLOCK_SIZE).unwrap();
+        assert_eq!(
+            *message,
+            Message::Request(BlockRequest {
+                index: 0,
+                begin,
+                length: 16_384
+            })
+        );
+    }
+}
+
+#[tokio::test]
+async fn fails_when_choked_mid_piece() {
+    let data = bytes(BLOCK_SIZE * 2);
+    let info = info_for(&data, data.len());
+    let (mut connection, _peer) = handshaken_peer(|mut stream| async move {
+        let mut buf = Vec::new();
+        read_message(&mut stream, &mut buf).await;
+        stream
+            .write_all(&encode_all(&[Message::Unchoke, Message::Choke]))
+            .await
+            .unwrap();
+        stream
+    })
+    .await;
+
+    assert!(matches!(
+        connection.download_piece(&info, 0).await,
+        Err(ConnectionError::Choked)
+    ));
+}
+
+#[tokio::test]
+async fn fails_on_bad_hash() {
+    let data = bytes(BLOCK_SIZE);
+    let info = info_for(&data, data.len());
+    let corrupt = vec![0xee; BLOCK_SIZE];
+    let (mut connection, _peer) =
+        handshaken_peer(move |stream| async move { seed(stream, corrupt).await }).await;
+
+    assert!(matches!(
+        connection.download_piece(&info, 0).await,
+        Err(ConnectionError::Piece(PieceError::HashMismatch(0)))
+    ));
+}
+
+#[tokio::test]
+async fn fails_on_block_of_wrong_size() {
+    let data = bytes(BLOCK_SIZE);
+    let info = info_for(&data, data.len());
+    let (mut connection, _peer) = handshaken_peer(|mut stream| async move {
+        let mut buf = Vec::new();
+        read_message(&mut stream, &mut buf).await;
+        stream
+            .write_all(&encode_all(&[Message::Unchoke]))
+            .await
+            .unwrap();
+        read_message(&mut stream, &mut buf).await;
+        let short = Message::Piece {
+            index: 0,
+            begin: 0,
+            data: vec![0; 10],
+        };
+        stream.write_all(&encode_all(&[short])).await.unwrap();
+        stream
+    })
+    .await;
+
+    assert!(matches!(
+        connection.download_piece(&info, 0).await,
+        Err(ConnectionError::Piece(PieceError::UnexpectedBlock {
+            begin: 0,
+            len: 10
+        }))
+    ));
+}
+
+#[tokio::test]
+async fn fails_on_invalid_index_without_sending() {
+    let data = bytes(BLOCK_SIZE);
+    let info = info_for(&data, data.len());
+    let (mut connection, peer) = handshaken_peer(|mut stream| async move {
+        let mut buf = [0; 1];
+        tokio::time::timeout(SHORT, stream.read(&mut buf))
+            .await
+            .is_err()
+    })
+    .await;
+
+    assert!(matches!(
+        connection.download_piece(&info, 1).await,
+        Err(ConnectionError::Piece(PieceError::InvalidIndex(1)))
+    ));
+    assert!(peer.await.unwrap(), "something was sent to the peer");
+}
+
+#[tokio::test]
+async fn times_out_when_never_unchoked() {
+    let data = bytes(BLOCK_SIZE);
+    let info = info_for(&data, data.len());
+    let (mut connection, _peer) = handshaken_peer(|stream| async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        stream
+    })
+    .await;
+
+    assert!(matches!(
+        connection.download_piece_within(&info, 0, SHORT).await,
+        Err(ConnectionError::Timeout)
+    ));
+}
+
+#[tokio::test]
+async fn times_out_when_blocks_stop_coming() {
+    let data = bytes(BLOCK_SIZE * 2);
+    let info = info_for(&data, data.len());
+    let (mut connection, _peer) = handshaken_peer(|mut stream| async move {
+        let mut buf = Vec::new();
+        read_message(&mut stream, &mut buf).await;
+        stream
+            .write_all(&encode_all(&[Message::Unchoke]))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        stream
+    })
+    .await;
+
+    assert!(matches!(
+        connection.download_piece_within(&info, 0, SHORT).await,
+        Err(ConnectionError::Timeout)
+    ));
+}
+
+#[tokio::test]
+async fn fails_when_peer_closes_mid_download() {
+    let data = bytes(BLOCK_SIZE * 2);
+    let info = info_for(&data, data.len());
+    let (mut connection, _peer) = handshaken_peer(|mut stream| async move {
+        let mut buf = Vec::new();
+        read_message(&mut stream, &mut buf).await;
+        stream
+            .write_all(&encode_all(&[Message::Unchoke]))
+            .await
+            .unwrap();
+    })
+    .await;
+
+    assert!(matches!(
+        connection.download_piece(&info, 0).await,
+        Err(ConnectionError::Closed | ConnectionError::Io(_))
+    ));
 }

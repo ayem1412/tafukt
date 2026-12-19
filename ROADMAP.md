@@ -6,10 +6,11 @@ the order of later phases as a guide, not a promise.
 
 ## Where we are
 
-Phases 0 to 3 are done. tafukt is on crates.io: it decodes and encodes bencode, parses
+Phases 0 to 4 are done. tafukt is on crates.io: it decodes and encodes bencode, parses
 `.torrent` files, computes their info-hash, announces to HTTP and UDP trackers, reads their
-IPv4 and IPv6 peer lists, and tries a torrent's trackers tier by tier.
-Next up is the peer wire protocol.
+IPv4 and IPv6 peer lists, and tries a torrent's trackers tier by tier. It can also connect to a
+peer, exchange handshakes and messages, and download one piece and check its hash.
+Next up is storage and downloading from many peers at once.
 
 Each item below names the BitTorrent Enhancement Proposals (BEPs) it implements. The
 [BEP support](#bep-support) table at the end lists them all in one place.
@@ -41,11 +42,11 @@ Each item below names the BitTorrent Enhancement Proposals (BEPs) it implements.
 - [x] UDP trackers ([BEP 15](https://www.bittorrent.org/beps/bep_0015.html))
 - [x] Multiple trackers and tiers ([BEP 12](https://www.bittorrent.org/beps/bep_0012.html))
 
-### 4. Peer wire protocol
+### 4. Peer wire protocol (done)
 
-- [ ] Handshake ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
-- [ ] Core messages: bitfield, have, request, piece, cancel ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
-- [ ] Download one piece from one peer and verify its hash
+- [x] Handshake ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
+- [x] Core messages: bitfield, have, request, piece, cancel ([BEP 3](https://www.bittorrent.org/beps/bep_0003.html))
+- [x] Download one piece from one peer and verify its hash, with pipelined requests
 
 ### 5. Storage and piece management
 
@@ -90,16 +91,16 @@ Each item below names the BitTorrent Enhancement Proposals (BEPs) it implements.
 
 ## BEP support
 
-| BEP                                                 | Title                                      | Status                                            |
-| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
-| [3](https://www.bittorrent.org/beps/bep_0003.html)  | The BitTorrent protocol                    | Metainfo and HTTP tracker done, peer wire planned |
-| [7](https://www.bittorrent.org/beps/bep_0007.html)  | IPv6 tracker extension                     | Done                                              |
-| [12](https://www.bittorrent.org/beps/bep_0012.html) | Multitracker metadata extension            | Done                                              |
-| [15](https://www.bittorrent.org/beps/bep_0015.html) | UDP tracker protocol                       | Done                                              |
-| [23](https://www.bittorrent.org/beps/bep_0023.html) | Tracker returns compact peer lists         | Done                                              |
-| [5](https://www.bittorrent.org/beps/bep_0005.html)  | DHT protocol                               | Planned                                           |
-| [9](https://www.bittorrent.org/beps/bep_0009.html)  | Extension for peers to send metadata files | Planned                                           |
-| [10](https://www.bittorrent.org/beps/bep_0010.html) | Extension protocol                         | Planned                                           |
-| [11](https://www.bittorrent.org/beps/bep_0011.html) | Peer exchange                              | Planned                                           |
-| [29](https://www.bittorrent.org/beps/bep_0029.html) | uTorrent transport protocol                | Maybe later                                       |
-| [52](https://www.bittorrent.org/beps/bep_0052.html) | BitTorrent v2                              | Maybe later                                       |
+| BEP                                                 | Title                                      | Status                                    |
+| --------------------------------------------------- | ------------------------------------------ | ----------------------------------------- |
+| [3](https://www.bittorrent.org/beps/bep_0003.html)  | The BitTorrent protocol                    | Metainfo, HTTP tracker and peer wire done |
+| [7](https://www.bittorrent.org/beps/bep_0007.html)  | IPv6 tracker extension                     | Done                                      |
+| [12](https://www.bittorrent.org/beps/bep_0012.html) | Multitracker metadata extension            | Done                                      |
+| [15](https://www.bittorrent.org/beps/bep_0015.html) | UDP tracker protocol                       | Done                                      |
+| [23](https://www.bittorrent.org/beps/bep_0023.html) | Tracker returns compact peer lists         | Done                                      |
+| [5](https://www.bittorrent.org/beps/bep_0005.html)  | DHT protocol                               | Planned                                   |
+| [9](https://www.bittorrent.org/beps/bep_0009.html)  | Extension for peers to send metadata files | Planned                                   |
+| [10](https://www.bittorrent.org/beps/bep_0010.html) | Extension protocol                         | Planned                                   |
+| [11](https://www.bittorrent.org/beps/bep_0011.html) | Peer exchange                              | Planned                                   |
+| [29](https://www.bittorrent.org/beps/bep_0029.html) | uTorrent transport protocol                | Maybe later                               |
+| [52](https://www.bittorrent.org/beps/bep_0052.html) | BitTorrent v2                              | Maybe later                               |

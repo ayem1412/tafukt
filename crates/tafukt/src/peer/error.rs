@@ -46,6 +46,36 @@ pub enum MessageError {
     },
 }
 
+/// An error found while putting a piece together from the blocks a peer sent.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PieceError {
+    /// The torrent has no piece with this index.
+    #[error("piece {0} does not exist")]
+    InvalidIndex(u32),
+
+    /// The piece is larger than a `u32` can count, so its blocks cannot be requested.
+    #[error("piece is {0} bytes long, too large to download")]
+    TooLarge(u64),
+
+    /// The peer sent a block we did not ask for, or one of the wrong size.
+    #[error("unexpected block of {len} bytes at offset {begin}")]
+    UnexpectedBlock {
+        /// Offset of the block inside the piece, in bytes.
+        begin: u32,
+        /// Size of the block in bytes.
+        len: usize,
+    },
+
+    /// The peer sent the same block twice.
+    #[error("block at offset {0} arrived twice")]
+    DuplicateBlock(u32),
+
+    /// The finished piece does not match its SHA-1 hash from the torrent.
+    #[error("piece {0} failed its hash check")]
+    HashMismatch(u32),
+}
+
 /// An error encountered while talking to a peer.
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -65,6 +95,14 @@ pub enum ConnectionError {
     /// The peer did not connect or answer in time.
     #[error("peer did not answer in time")]
     Timeout,
+
+    /// A piece could not be downloaded from the peer's blocks.
+    #[error(transparent)]
+    Piece(#[from] PieceError),
+
+    /// The peer choked us before the piece was complete.
+    #[error("peer choked us during the download")]
+    Choked,
 
     /// The peer closed the connection between two messages.
     #[error("peer closed the connection")]

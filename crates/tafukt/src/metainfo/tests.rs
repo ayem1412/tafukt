@@ -338,3 +338,63 @@ fn display_ignores_width_and_fill() {
     let hash = InfoHash::from_bytes(BYTES);
     assert_eq!(format!("{hash:>50}"), HEX);
 }
+
+/// Builds an `Info` with `count` pieces of `piece_length` bytes and `total_length` bytes in all.
+fn sized_info(piece_length: u64, count: usize, total_length: u64) -> Info {
+    Info {
+        name: "file".to_owned(),
+        piece_length,
+        pieces: vec![[0; 20]; count],
+        files: vec![FileEntry {
+            path: vec!["file".to_owned()],
+            length: total_length,
+        }],
+        total_length,
+        multi_file: false,
+        private: false,
+    }
+}
+
+#[test]
+fn piece_size_of_full_pieces_is_piece_length() {
+    let info = sized_info(262_144, 3, 600_000);
+    assert_eq!(info.piece_size(0), Some(262_144));
+    assert_eq!(info.piece_size(1), Some(262_144));
+}
+
+#[test]
+fn piece_size_of_last_piece_is_the_rest() {
+    let info = sized_info(262_144, 3, 600_000);
+    assert_eq!(info.piece_size(2), Some(75_712));
+}
+
+#[test]
+fn piece_size_of_last_piece_can_be_full() {
+    let info = sized_info(16_384, 2, 32_768);
+    assert_eq!(info.piece_size(1), Some(16_384));
+}
+
+#[test]
+fn piece_size_of_single_piece_is_total_length() {
+    let info = sized_info(262_144, 1, 1_000);
+    assert_eq!(info.piece_size(0), Some(1_000));
+}
+
+#[test]
+fn piece_size_past_the_end_is_none() {
+    let info = sized_info(262_144, 3, 600_000);
+    assert_eq!(info.piece_size(3), None);
+    assert_eq!(info.piece_size(u32::MAX), None);
+}
+
+#[test]
+fn piece_size_does_not_overflow() {
+    let info = sized_info(u64::MAX, 3, 10);
+    assert_eq!(info.piece_size(2), None);
+}
+
+#[test]
+fn piece_size_does_not_underflow() {
+    let info = sized_info(1_000, 3, 1_500);
+    assert_eq!(info.piece_size(2), None);
+}
