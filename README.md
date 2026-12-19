@@ -10,9 +10,9 @@ A headless BitTorrent engine in Rust with a gRPC API
 ## Status
 
 tafukt is early and built from scratch, one piece of the protocol at a time. Today it can read
-`.torrent` files, compute their info-hash and ask HTTP and UDP trackers for peers, trying a
-torrent's trackers tier by tier. Talking to peers and the daemon come next; see the
-[roadmap](ROADMAP.md).
+`.torrent` files, compute their info-hash, ask HTTP and UDP trackers for peers, trying a
+torrent's trackers tier by tier, and download a piece from a peer and check its hash. Storage,
+many peers at once and the daemon come next; see the [roadmap](ROADMAP.md).
 
 ## Usage
 
@@ -77,3 +77,24 @@ gives up.
 
 Tracker responses are untrusted too: they are size-capped, and malformed ones become errors
 instead of panics.
+
+### Downloading a piece from a peer
+
+```rust
+use tafukt::{Handshake, PeerConnection};
+
+let handshake = Handshake::new(torrent.info_hash(), request.peer_id);
+let peer = response.peers()[0];
+
+let mut connection = PeerConnection::connect(peer, handshake).await?;
+let piece = connection.download_piece(torrent.info(), 0).await?;
+println!("piece 0: {} bytes, hash checked", piece.len());
+```
+
+`connect` opens a TCP connection and swaps handshakes, and refuses a peer that answers for a
+different torrent. `download_piece` tells the peer we are interested, waits to be unchoked,
+keeps five 16 KiB block requests in flight and checks the finished piece against its SHA-1
+hash. For finer control, `send` and `recv` exchange single `Message`s.
+
+Everything a peer sends is untrusted: messages over 128 KiB are refused before they are read,
+and malformed ones become errors instead of panics.

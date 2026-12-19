@@ -13,6 +13,10 @@ test:
 
 check: fmt lint test
 
-bench *args:
-    cargo bench -p tafukt --features bench {{args}}
+bench name="":
+    cargo bench -p tafukt --features bench {{ if name == "" { "" } else { "--bench " + name } }}
+
+bench-all:
+    cargo bench -p tafukt --features bench
+
 

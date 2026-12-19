@@ -25,6 +25,11 @@ required-features = ["bench"]
 
 [[bench]]
 harness = false
+name = "peer"
+required-features = ["bench"]
+
+[[bench]]
+harness = false
 name = "tiers"
 required-features = ["bench"]
 
@@ -44,7 +49,7 @@ rand.workspace = true
 reqwest.workspace = true
 sha1 = "0.11.0"
 thiserror = "2.0.21"
-tokio = { workspace = true, features = ["net", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
 url.workspace = true
 
 [dev-dependencies]
@@ -53,4 +58,3 @@ tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
 [lints]
 workspace = true
-

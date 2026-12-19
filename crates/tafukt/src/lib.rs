@@ -11,6 +11,12 @@ pub use tracker::{
     TrackerError, TrackerFailure, announce, announce_http, announce_udp,
 };
 
+mod peer;
+pub use peer::{
+    BlockRequest, ConnectionError, Handshake, HandshakeError, Message, MessageError,
+    PeerConnection, PieceDownload, PieceError,
+};
+
 /// Entry points exposed only so the benchmarks can reach crate-private code.
 ///
 /// Enabled by the `bench` feature. Not part of the public API.

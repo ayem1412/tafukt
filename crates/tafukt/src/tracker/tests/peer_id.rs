@@ -51,3 +51,23 @@ fn is_copy() {
     let copy = id;
     assert_eq!(id, copy);
 }
+
+#[test]
+fn from_bytes_keeps_all_bytes() {
+    let id = PeerId::from_bytes(*b"-qB4650-abcdefghijkl");
+    assert_eq!(id.as_bytes(), b"-qB4650-abcdefghijkl");
+}
+
+#[test]
+fn from_bytes_matches_new() {
+    assert_eq!(
+        PeerId::from_bytes(*b"-TF0100-0123456789ab"),
+        PeerId::new(*b"0123456789ab")
+    );
+}
+
+#[test]
+fn from_bytes_keeps_non_ascii_bytes() {
+    let id = PeerId::from_bytes([0xff; 20]);
+    assert_eq!(id.as_bytes(), &[0xff; 20]);
+}
